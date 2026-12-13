@@ -38,6 +38,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
@@ -48,13 +49,17 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Forward30
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Speaker
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.CircularProgressIndicator
@@ -110,19 +115,29 @@ import coil.compose.AsyncImage
 import com.uta.wave.R
 import com.uta.wave.data.canvas.CanvasArtwork
 import com.uta.wave.data.canvas.CanvasArtworkProvider
+import com.uta.wave.data.canvas.CanvasDisplayMode
+import com.uta.wave.data.canvas.CanvasPlaybackSupport
 import com.uta.wave.data.downloads.AudioDownloadManager
 import com.uta.wave.data.downloads.AudioQuality
 import com.uta.wave.data.innertube.LyricLine
 import com.uta.wave.data.innertube.TrackItem
+import com.uta.wave.data.local.LocalDatabase
 import com.uta.wave.data.local.PlaylistRecord
+import com.uta.wave.data.local.SongCustomEdit
+import com.uta.wave.data.lyrics.CustomLyricsHelper
 import com.uta.wave.data.lyrics.LyricsClient
 import com.uta.wave.data.preferences.UserPreferences
 import com.uta.wave.sync.WaveSyncManager
 import com.uta.wave.player.RepeatMode as PlayerRepeatMode
 import com.uta.wave.player.WavePlayerState
+import com.uta.wave.player.dsp.AudioTelemetryHelper
+import com.uta.wave.player.dsp.LiveAudioTelemetry
+import com.uta.wave.player.smart.AutomixDebugInfo
+import com.uta.wave.player.smart.VersionAudioAligner
 import com.uta.wave.ui.components.AmbientCanvas
 import com.uta.wave.ui.components.ArtworkThumbnailView
 import com.uta.wave.ui.components.AudioDeviceBottomSheet
+import com.uta.wave.ui.components.AudioLabSheet
 import com.uta.wave.ui.components.CanvasArtworkPlayer
 import com.uta.wave.ui.components.DownloadQualityBottomSheet
 import com.uta.wave.ui.components.EqualizerSheet
@@ -133,7 +148,11 @@ import com.uta.wave.ui.components.PlaybackLogsDialog
 import com.uta.wave.ui.components.PlaylistSelectionSheet
 import com.uta.wave.ui.components.ScallopedFlowerShape
 import com.uta.wave.ui.components.SongDetailsDialog
+import com.uta.wave.ui.components.SongEditorDialog
+import com.uta.wave.ui.components.TempoPitchDialog
 import com.uta.wave.ui.components.liquidGlass
+import com.uta.wave.data.podcast.PodcastEpisodePolicy
+import com.uta.wave.ui.podcast.PodcastVideoModal
 import com.uta.wave.ui.components.SquigglySlider
 import com.uta.wave.ui.components.PlayerSeeker
 import com.uta.wave.ui.components.WavyShape
@@ -194,14 +213,19 @@ fun FullscreenPlayerSheet(
     var showTrimRingtone by remember { mutableStateOf(false) }
     var showDownloadQuality by remember { mutableStateOf(false) }
     var showEqualizer by remember { mutableStateOf(false) }
+    var showAudioLab by remember { mutableStateOf(false) }
+    var showTempoPitch by remember { mutableStateOf(false) }
     var showAudioDevices by remember { mutableStateOf(false) }
     var showPlaybackLogs by remember { mutableStateOf(false) }
     var showListenTogether by remember { mutableStateOf(false) }
+    var showSongEditor by remember { mutableStateOf(false) }
 
     // Modal Sheets and Dialogs Back Handlers
     BackHandler(enabled = showLyrics) { showLyrics = false }
     BackHandler(enabled = showQueue) { showQueue = false }
     BackHandler(enabled = showEqualizer) { showEqualizer = false }
+    BackHandler(enabled = showAudioLab) { showAudioLab = false }
+    BackHandler(enabled = showTempoPitch) { showTempoPitch = false }
     BackHandler(enabled = showMoreOptions) { showMoreOptions = false }
     BackHandler(enabled = showAudioDevices) { showAudioDevices = false }
     BackHandler(enabled = showSleepTimer) { showSleepTimer = false }
@@ -211,17 +235,18 @@ fun FullscreenPlayerSheet(
     BackHandler(enabled = showDownloadQuality) { showDownloadQuality = false }
     BackHandler(enabled = showPlaybackLogs) { showPlaybackLogs = false }
     BackHandler(enabled = showListenTogether) { showListenTogether = false }
+    BackHandler(enabled = showSongEditor) { showSongEditor = false }
 
     val hasAnyPlayerSheetOpen = showLyrics || showQueue || showEqualizer || showMoreOptions ||
             showAudioDevices || showSleepTimer || showSongDetails || showPlaylistPicker ||
-            showTrimRingtone || showDownloadQuality || showPlaybackLogs || showListenTogether
+            showTrimRingtone || showDownloadQuality || showPlaybackLogs || showListenTogether ||
+            showSongEditor || showAudioLab || showTempoPitch
 
     BackHandler(enabled = !hasAnyPlayerSheetOpen) {
         onCollapse()
     }
 
-    // Sleep Timer Job
-    var sleepTimerJob by remember { mutableStateOf<Job?>(null) }
+    val isSleepTimerActive = playerState.sleepTimer.isActive
 
     // Download Management
     val downloadManager = remember { AudioDownloadManager.getInstance(context) }
@@ -234,19 +259,40 @@ fun FullscreenPlayerSheet(
     var lyricLines by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
     var isLyricsLoading by remember { mutableStateOf(false) }
 
-    LaunchedEffect(track.id) {
+    val localDb = remember { LocalDatabase.getInstance(context) }
+    val customEditsVersion by localDb.customEditsVersionFlow.collectAsState()
+    var customEdit by remember(track.id) { mutableStateOf<SongCustomEdit?>(null) }
+
+    LaunchedEffect(track.id, track.videoId, customEditsVersion) {
         isLyricsLoading = true
         isDownloaded = downloadManager.isDownloaded(track.id) || downloadManager.isDownloaded(track.videoId)
-        val result = lyricsClient.getLyrics(track.title, track.artist, track.durationSeconds)
+        customEdit = localDb.getSongCustomEdit(track.id, track.videoId)
+        val result = lyricsClient.getLyrics(
+            title = track.title,
+            artist = track.artist,
+            durationSeconds = track.durationSeconds,
+            videoId = track.videoId,
+            album = track.album,
+            context = context,
+            trackId = track.id
+        )
         lyricLines = result.lines
         isLyricsLoading = false
     }
 
     // Live active lyric line
-    val activeLyricText = remember(playerState.positionMs, lyricLines) {
+    val effectiveMiniPosMs = remember(playerState.positionMs, customEdit) {
+        CustomLyricsHelper.effectivePositionMs(playerState.positionMs, customEdit?.lyricsOffsetMs ?: 0L)
+    }
+    val activeLyricText = remember(effectiveMiniPosMs, lyricLines, settings.aiRomanizationEnabled, settings.romanizeAsMainLyrics) {
         if (lyricLines.isNotEmpty()) {
-            val matching = lyricLines.lastOrNull { it.timestampMs <= playerState.positionMs }
-            matching?.text?.takeIf { it.isNotBlank() }
+            val matching = lyricLines.lastOrNull { it.timestampMs <= effectiveMiniPosMs }
+            val baseText = matching?.text?.takeIf { it.isNotBlank() }
+            if (baseText != null && settings.aiRomanizationEnabled && settings.romanizeAsMainLyrics) {
+                com.uta.wave.data.lyrics.LyricsRomanizer.romanizeLine(baseText) ?: baseText
+            } else {
+                baseText
+            }
         } else null
     }
 
@@ -270,16 +316,23 @@ fun FullscreenPlayerSheet(
         label = "clearArtworkAlpha"
     )
 
+    val effectiveCanvasMode = CanvasPlaybackSupport.resolveEffectiveCanvasMode(
+        canvasEnabled = settings.canvasThumbnailAnimation,
+        rotatingThumbnail = settings.rotatingThumbnail,
+        liveCanvasStyle = settings.liveCanvasStyle
+    )
+
     // Canvas artwork video state (precedence: rotating thumbnail disables canvas)
     var canvasArtwork by remember(track.id) { mutableStateOf<CanvasArtwork?>(null) }
-    LaunchedEffect(track.id, settings.canvasThumbnailAnimation, settings.rotatingThumbnail) {
-        if (settings.canvasThumbnailAnimation && !settings.rotatingThumbnail) {
+    LaunchedEffect(track.id, effectiveCanvasMode) {
+        if (effectiveCanvasMode != CanvasDisplayMode.OFF) {
             canvasArtwork = CanvasArtworkProvider.getCanvas(
                 context = context,
                 mediaId = track.id,
                 title = track.title,
                 artist = track.artist,
-                album = null
+                album = track.album?.takeIf { it.isNotBlank() },
+                durationSeconds = track.durationSeconds
             )
         } else {
             canvasArtwork = null
@@ -467,6 +520,10 @@ fun FullscreenPlayerSheet(
             }
             .background(Color(0xFF0F0A12))
     ) {
+        val hasCanvasVideo = effectiveCanvasMode != CanvasDisplayMode.OFF &&
+            canvasArtwork?.preferredAnimationUrl != null
+        val isFullBleedCanvas = effectiveCanvasMode == CanvasDisplayMode.FULL_BLEED && hasCanvasVideo
+
         if (isAppleMusic) {
             // LAYER 1: Deep atmospheric blurred background (150dp blur)
             val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -482,6 +539,25 @@ fun FullscreenPlayerSheet(
                     .fillMaxSize()
                     .then(blurModifier)
             )
+
+            if (isFullBleedCanvas) {
+                AsyncImage(
+                    model = track.artworkUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .alpha(if (showLyrics) 0.15f else 0.40f)
+                )
+                CanvasArtworkPlayer(
+                    primaryUrl = canvasArtwork?.preferredAnimationUrl,
+                    fallbackUrl = canvasArtwork?.videoUrl,
+                    isPlaying = playerState.isPlaying,
+                    modifier = Modifier.fillMaxSize(),
+                    clipStartMs = canvasArtwork?.clipStartMs,
+                    clipEndMs = canvasArtwork?.clipEndMs
+                )
+            }
 
             // LAYER 2: Apple-Music Top Artwork (or 20s spinning vinyl turntable if rotating thumbnail enabled)
             if (settings.rotatingThumbnail) {
@@ -570,21 +646,25 @@ fun FullscreenPlayerSheet(
                         .then(swipeCollapseModifier),
                     contentAlignment = Alignment.Center
                 ) {
-                    AsyncImage(
-                        model = track.artworkUrl,
-                        contentDescription = track.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-
-                    // Canvas Looping Video overlay
-                    if (settings.canvasThumbnailAnimation && canvasArtwork?.preferredAnimationUrl != null) {
-                        CanvasArtworkPlayer(
-                            primaryUrl = canvasArtwork?.preferredAnimationUrl,
-                            fallbackUrl = canvasArtwork?.videoUrl,
-                            isPlaying = playerState.isPlaying,
+                    if (!isFullBleedCanvas) {
+                        AsyncImage(
+                            model = track.artworkUrl,
+                            contentDescription = track.title,
+                            contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
+
+                        // Canvas Looping Video overlay (Artwork Box mode)
+                        if (effectiveCanvasMode == CanvasDisplayMode.ARTWORK_BOX && hasCanvasVideo) {
+                            CanvasArtworkPlayer(
+                                primaryUrl = canvasArtwork?.preferredAnimationUrl,
+                                fallbackUrl = canvasArtwork?.videoUrl,
+                                isPlaying = playerState.isPlaying,
+                                modifier = Modifier.fillMaxSize(),
+                                clipStartMs = canvasArtwork?.clipStartMs,
+                                clipEndMs = canvasArtwork?.clipEndMs
+                            )
+                        }
                     }
 
                     // Seek Feedback Overlay (-10s / +10s)
@@ -627,25 +707,58 @@ fun FullscreenPlayerSheet(
                 }
             }
 
-            // LAYER 3: Dark contrast scrim
+            // LAYER 3: Dark contrast scrim (deepened during full-bleed motion or lyrics for legibility)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color.Black.copy(alpha = 0.08f),
-                                Color.Black.copy(alpha = 0.50f)
+                        if (isFullBleedCanvas) {
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Black.copy(alpha = if (showLyrics) 0.72f else 0.36f),
+                                    Color.Black.copy(alpha = if (showLyrics) 0.68f else 0.18f),
+                                    Color.Black.copy(alpha = if (showLyrics) 0.86f else 0.78f)
+                                )
                             )
-                        )
+                        } else {
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Black.copy(alpha = 0.08f),
+                                    Color.Black.copy(alpha = 0.50f)
+                                )
+                            )
+                        }
                     )
             )
         } else {
-            // Standard / Dynamic Ambient Glow
+            // Standard / Dynamic Ambient Glow + Optional Full-Bleed Live Canvas
             AmbientCanvas(
                 artworkUrl = track.artworkUrl,
                 isPlaying = playerState.isPlaying
             )
+            if (isFullBleedCanvas) {
+                CanvasArtworkPlayer(
+                    primaryUrl = canvasArtwork?.preferredAnimationUrl,
+                    fallbackUrl = canvasArtwork?.videoUrl,
+                    isPlaying = playerState.isPlaying,
+                    modifier = Modifier.fillMaxSize(),
+                    clipStartMs = canvasArtwork?.clipStartMs,
+                    clipEndMs = canvasArtwork?.clipEndMs
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Black.copy(alpha = if (showLyrics) 0.74f else 0.44f),
+                                    Color.Black.copy(alpha = if (showLyrics) 0.70f else 0.32f),
+                                    Color.Black.copy(alpha = if (showLyrics) 0.88f else 0.80f)
+                                )
+                            )
+                        )
+                )
+            }
         }
 
         if (showLyrics) {
@@ -713,12 +826,71 @@ fun FullscreenPlayerSheet(
                             showAudioDevices = true
                         }) {
                             Icon(
-                                imageVector = Icons.Default.Cast,
-                                contentDescription = "Cast",
-                                tint = Color.White.copy(alpha = 0.85f),
+                                imageVector = if (playerState.isCasting) {
+                                    Icons.Default.CastConnected
+                                } else {
+                                    Icons.Default.Cast
+                                },
+                                contentDescription = if (playerState.isCasting) {
+                                    "Casting to ${playerState.castDeviceName ?: "Cast"}"
+                                } else {
+                                    "Cast"
+                                },
+                                tint = if (playerState.isCasting) {
+                                    com.uta.wave.ui.theme.ElectricViolet
+                                } else {
+                                    Color.White.copy(alpha = 0.85f)
+                                },
                                 modifier = Modifier.size(24.dp)
                             )
                         }
+                    }
+                }
+
+                if (playerState.isCasting) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .padding(top = 4.dp)
+                            .clip(CircleShape)
+                            .background(com.uta.wave.ui.theme.ElectricViolet.copy(alpha = 0.2f))
+                            .clickable { showAudioDevices = true }
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CastConnected,
+                            contentDescription = null,
+                            tint = com.uta.wave.ui.theme.ElectricViolet,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Casting · ${playerState.castDeviceName ?: "Receiver"}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else if (playerState.isWaveConnectRemote) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .padding(top = 4.dp)
+                            .clip(CircleShape)
+                            .background(com.uta.wave.ui.theme.ElectricViolet.copy(alpha = 0.2f))
+                            .clickable { showAudioDevices = true }
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "Playing on ${playerState.waveConnectPeerName ?: "Desktop"}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
@@ -791,6 +963,11 @@ fun FullscreenPlayerSheet(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                        PlayerSourceAndCodecRow(
+                            activeSourceLabel = playerState.activeSourceLabel,
+                            audioTelemetry = playerState.audioTelemetry,
+                            onOpenTelemetryHud = { showAudioDevices = true }
+                        )
                     }
 
                     Spacer(modifier = Modifier.width(12.dp))
@@ -1081,7 +1258,7 @@ fun FullscreenPlayerSheet(
                                 Icon(
                                     imageVector = Icons.Default.Timer,
                                     contentDescription = "Sleep Timer",
-                                    tint = if (sleepTimerJob?.isActive == true) Color(0xFFDEC5DE) else Color.White,
+                                    tint = if (isSleepTimerActive) Color(0xFFDEC5DE) else Color.White,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -1175,12 +1352,71 @@ fun FullscreenPlayerSheet(
                             showAudioDevices = true
                         }) {
                             Icon(
-                                imageVector = Icons.Default.Cast,
-                                contentDescription = "Cast",
-                                tint = Color.White.copy(alpha = 0.85f),
+                                imageVector = if (playerState.isCasting) {
+                                    Icons.Default.CastConnected
+                                } else {
+                                    Icons.Default.Cast
+                                },
+                                contentDescription = if (playerState.isCasting) {
+                                    "Casting to ${playerState.castDeviceName ?: "Cast"}"
+                                } else {
+                                    "Cast"
+                                },
+                                tint = if (playerState.isCasting) {
+                                    com.uta.wave.ui.theme.ElectricViolet
+                                } else {
+                                    Color.White.copy(alpha = 0.85f)
+                                },
                                 modifier = Modifier.size(24.dp)
                             )
                         }
+                    }
+                }
+
+                if (playerState.isCasting) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .padding(top = 4.dp)
+                            .clip(CircleShape)
+                            .background(com.uta.wave.ui.theme.ElectricViolet.copy(alpha = 0.2f))
+                            .clickable { showAudioDevices = true }
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CastConnected,
+                            contentDescription = null,
+                            tint = com.uta.wave.ui.theme.ElectricViolet,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Casting · ${playerState.castDeviceName ?: "Receiver"}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else if (playerState.isWaveConnectRemote) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .padding(top = 4.dp)
+                            .clip(CircleShape)
+                            .background(com.uta.wave.ui.theme.ElectricViolet.copy(alpha = 0.2f))
+                            .clickable { showAudioDevices = true }
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "Playing on ${playerState.waveConnectPeerName ?: "Desktop"}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
@@ -1201,7 +1437,7 @@ fun FullscreenPlayerSheet(
                         album = null,
                         isPlaying = playerState.isPlaying,
                         isRotatingEnabled = settings.rotatingThumbnail,
-                        isCanvasEnabled = settings.canvasThumbnailAnimation,
+                        isCanvasEnabled = effectiveCanvasMode == CanvasDisplayMode.ARTWORK_BOX,
                         onSeekDelta = { deltaMs ->
                             val target = (playerState.positionMs + deltaMs).coerceIn(0L, playerState.durationMs)
                             onSeekTo(target)
@@ -1274,6 +1510,11 @@ fun FullscreenPlayerSheet(
                             color = Color.White.copy(alpha = 0.65f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
+                        )
+                        PlayerSourceAndCodecRow(
+                            activeSourceLabel = playerState.activeSourceLabel,
+                            audioTelemetry = playerState.audioTelemetry,
+                            onOpenTelemetryHud = { showAudioDevices = true }
                         )
                     }
 
@@ -1372,6 +1613,101 @@ fun FullscreenPlayerSheet(
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
+
+                var showPodcastVideo by remember(track.id) { mutableStateOf(false) }
+                val isPodcastPlaying = remember(track.id, track.artistId, track.musicVideoType, playerState.durationMs) {
+                    PodcastEpisodePolicy.isPodcastEpisode(track, playerState.durationMs)
+                }
+
+                if (isPodcastPlaying) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 12.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    onSeekTo((playerState.positionMs - PodcastEpisodePolicy.SKIP_BACK_MS).coerceAtLeast(0L))
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Default.Replay10, contentDescription = "-15s", tint = Color(0xFFF3D7EC), modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("-15s", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFFF3D7EC).copy(alpha = 0.16f))
+                                .clickable { playbackManager.cyclePodcastPlaybackSpeed() }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Default.Speed, contentDescription = "Podcast Speed", tint = Color(0xFFF3D7EC), modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = PodcastEpisodePolicy.formatSpeedLabel(settings.podcastPlaybackSpeed),
+                                color = Color(0xFFF3D7EC),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    val dur = playerState.durationMs.coerceAtLeast(0L)
+                                    val raw = playerState.positionMs + PodcastEpisodePolicy.SKIP_FORWARD_MS
+                                    onSeekTo(if (dur > 0L) raw.coerceAtMost(dur) else raw)
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Default.Forward30, contentDescription = "+30s", tint = Color(0xFFF3D7EC), modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("+30s", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    if (playerState.isPlaying) {
+                                        onTogglePlayPause()
+                                    }
+                                    showPodcastVideo = true
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Default.Videocam, contentDescription = "Watch Video", tint = Color(0xFFF3D7EC), modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Video", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
+                if (showPodcastVideo) {
+                    PodcastVideoModal(
+                        track = track,
+                        initialPositionMs = playerState.positionMs,
+                        initialSpeed = settings.podcastPlaybackSpeed,
+                        onCloseWithPosition = { syncedPos ->
+                            showPodcastVideo = false
+                            if (syncedPos > 0L) onSeekTo(syncedPos)
+                        }
+                    )
+                }
 
                 // Playback Controls Row: Scalloped play button + optional Seek buttons
                 Row(
@@ -1485,7 +1821,7 @@ fun FullscreenPlayerSheet(
                         Icon(
                             imageVector = Icons.Default.Bedtime,
                             contentDescription = "Sleep Timer",
-                            tint = if (sleepTimerJob?.isActive == true) Color(0xFFF3D7EC) else Color.White.copy(alpha = 0.8f),
+                            tint = if (isSleepTimerActive) Color(0xFFF3D7EC) else Color.White.copy(alpha = 0.8f),
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -1541,6 +1877,33 @@ fun FullscreenPlayerSheet(
                 }
             }
         }
+        val dbg = playerState.automixDebugInfo
+        if (settings.automixDebugOverlay && !showLyrics && dbg != null) {
+            AutomixDebugOverlayCard(
+                info = dbg,
+                positionMs = playerState.positionMs,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 56.dp, start = 16.dp, end = 16.dp)
+            )
+        }
+        val alignSt = playerState.alignmentStatus
+        if (alignSt != null) {
+            LaunchedEffect(alignSt) {
+                if (alignSt.phase == VersionAudioAligner.CutPhase.ALIGNED ||
+                    alignSt.phase == VersionAudioAligner.CutPhase.FAILED
+                ) {
+                    kotlinx.coroutines.delay(3_200L)
+                    VersionAudioAligner.clearStatus()
+                }
+            }
+            AlignmentStatusPill(
+                status = alignSt,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = if (settings.automixDebugOverlay && dbg != null) 118.dp else 56.dp)
+            )
+        }
     }
 
 
@@ -1563,7 +1926,8 @@ fun FullscreenPlayerSheet(
                 Toast.makeText(context, "Added to library", Toast.LENGTH_SHORT).show()
             },
             onCast = {
-                Toast.makeText(context, "Ready to cast UTA-wave audio", Toast.LENGTH_SHORT).show()
+                showMoreOptions = false
+                showAudioDevices = true
             },
             onToggleAmbientMode = {
                 showMoreOptions = false
@@ -1600,11 +1964,23 @@ fun FullscreenPlayerSheet(
             onOpenEqualizer = {
                 showEqualizer = true
             },
+            onOpenAudioLab = {
+                showAudioLab = true
+            },
+            onOpenTempoPitch = {
+                showTempoPitch = true
+            },
             onOpenAudioDevices = {
                 showAudioDevices = true
             },
             onOpenDiagnostics = {
                 showPlaybackLogs = true
+            },
+            onEditSong = {
+                showSongEditor = true
+            },
+            onSwitchTrackVersion = {
+                playbackManager.switchCurrentTrackVersionAligned()
             }
         )
     }
@@ -1644,17 +2020,18 @@ fun FullscreenPlayerSheet(
     // Dialog: Sleep Timer
     if (showSleepTimer) {
         SleepTimerDialog(
+            sleepTimerState = playerState.sleepTimer,
             onDismiss = { showSleepTimer = false },
             onSetTimerMinutes = { minutes ->
-                sleepTimerJob?.cancel()
-                if (minutes > 0) {
-                    sleepTimerJob = scope.launch {
-                        delay(minutes * 60 * 1000L)
-                        if (playerState.isPlaying) {
-                            onTogglePlayPause()
-                        }
-                    }
-                }
+                playbackManager.startSleepTimer(minutes)
+                showSleepTimer = false
+            },
+            onSetEndOfTrack = {
+                playbackManager.startSleepTimerEndOfTrack()
+                showSleepTimer = false
+            },
+            onCancelTimer = {
+                playbackManager.cancelSleepTimer()
                 showSleepTimer = false
             }
         )
@@ -1666,6 +2043,17 @@ fun FullscreenPlayerSheet(
             track = track,
             durationMs = playerState.durationMs,
             onDismiss = { showSongDetails = false }
+        )
+    }
+
+    // Dialog: Rich Song & Lyrics Editor
+    if (showSongEditor) {
+        SongEditorDialog(
+            track = track,
+            onSave = { updatedTrack ->
+                playbackManager.refreshTrackMetadata(updatedTrack)
+            },
+            onDismiss = { showSongEditor = false }
         )
     }
 
@@ -1720,9 +2108,34 @@ fun FullscreenPlayerSheet(
         )
     }
 
-    // Modal Bottom Sheet: Audio Output Devices
+    // Modal Bottom Sheet: Audio Lab & Spatial DSP
+    if (showAudioLab) {
+        AudioLabSheet(
+            onDismiss = { showAudioLab = false },
+            onOpenEqualizer = {
+                showAudioLab = false
+                showEqualizer = true
+            }
+        )
+    }
+
+    // Dialog: Tempo & Pitch Shift
+    if (showTempoPitch) {
+        TempoPitchDialog(
+            currentSpeed = playerState.playbackSpeed,
+            currentPitchSemitones = playerState.pitchSemitones,
+            onSpeedChange = { playbackManager.setPlaybackSpeed(it) },
+            onPitchSemitonesChange = { playbackManager.setPitchSemitones(it) },
+            onReset = { playbackManager.resetTempoAndPitch() },
+            onDismiss = { showTempoPitch = false }
+        )
+    }
+
+    // Modal Bottom Sheet: Audio Output Devices & Live Telemetry HUD
     if (showAudioDevices) {
         AudioDeviceBottomSheet(
+            audioTelemetry = playerState.audioTelemetry,
+            activeSourceLabel = playerState.activeSourceLabel,
             onDismiss = { showAudioDevices = false }
         )
     }
@@ -1796,5 +2209,179 @@ private fun SeekButton(
                 color = contentColor
             )
         }
+    }
+}
+
+@Composable
+private fun PlayerSourceAndCodecRow(
+    activeSourceLabel: String?,
+    audioTelemetry: LiveAudioTelemetry,
+    onOpenTelemetryHud: () -> Unit
+) {
+    val codecBadge = remember(audioTelemetry) {
+        AudioTelemetryHelper.formatCompactBadge(audioTelemetry)
+    }
+    val hasSource = !activeSourceLabel.isNullOrBlank()
+    val hasCodec = codecBadge.isNotBlank()
+    if (!hasSource && !hasCodec) return
+
+    Spacer(modifier = Modifier.height(4.dp))
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (hasSource) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color.White.copy(alpha = 0.14f))
+                    .clickable(onClick = onOpenTelemetryHud)
+                    .padding(horizontal = 7.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = activeSourceLabel.uppercase(),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.7.sp,
+                        fontSize = 10.sp
+                    ),
+                    color = Color.White.copy(alpha = 0.90f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (hasCodec) {
+            val losslessTint = if (audioTelemetry.isLossless) {
+                Color(0xFF4ADE80)
+            } else {
+                Color.White.copy(alpha = 0.90f)
+            }
+            val bgColor = if (audioTelemetry.isLossless) {
+                Color(0xFF16A34A).copy(alpha = 0.24f)
+            } else {
+                Color.White.copy(alpha = 0.12f)
+            }
+            val borderColor = if (audioTelemetry.isLossless) {
+                Color(0xFF4ADE80).copy(alpha = 0.45f)
+            } else {
+                Color.White.copy(alpha = 0.16f)
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(bgColor)
+                    .border(0.75.dp, borderColor, RoundedCornerShape(6.dp))
+                    .clickable(onClick = onOpenTelemetryHud)
+                    .padding(horizontal = 7.dp, vertical = 2.dp)
+            ) {
+                val badgeText = when {
+                    audioTelemetry.usbDacActive -> "USB • $codecBadge"
+                    audioTelemetry.activeDspNodes.isNotEmpty() -> "$codecBadge • DSP"
+                    else -> codecBadge
+                }
+                Text(
+                    text = badgeText,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.5.sp,
+                        fontSize = 10.sp
+                    ),
+                    color = losslessTint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AutomixDebugOverlayCard(
+    info: AutomixDebugInfo,
+    positionMs: Long,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xCC0D0E14))
+            .border(1.dp, Color(0x55A78BFA), RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        val triggerText = info.triggerTimeMs?.let { trig ->
+            val secsLeft = ((trig - positionMs) / 1000.0).coerceAtLeast(0.0)
+            String.format(java.util.Locale.US, "T-%.1fs", secsLeft)
+        } ?: "--"
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "AUTOMIX · ${info.styleTitle.uppercase()}",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
+                color = Color(0xFFC4B5FD),
+                maxLines = 1
+            )
+            Text(
+                text = "${info.status} · $triggerText",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = Color(0xFF4ADE80),
+                maxLines = 1
+            )
+        }
+        val outBpmStr = info.outBpm?.let { String.format(java.util.Locale.US, "%.1f BPM", it) } ?: "-- BPM"
+        val inBpmStr = info.inBpm?.let { String.format(java.util.Locale.US, "%.1f BPM", it) } ?: "-- BPM"
+        val outKeyStr = info.outKey ?: "--"
+        val inKeyStr = info.inKey ?: "--"
+        val tempoStr = info.tempoRatio?.let { String.format(java.util.Locale.US, " · x%.3f", it) } ?: ""
+        Text(
+            text = "OUT $outBpmStr ($outKeyStr) -> IN $inBpmStr ($inKeyStr)$tempoStr",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+            color = Color.White.copy(alpha = 0.88f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun AlignmentStatusPill(
+    status: VersionAudioAligner.AlignmentStatus,
+    modifier: Modifier = Modifier
+) {
+    val label = when (status.phase) {
+        VersionAudioAligner.CutPhase.FETCHING -> "Finding & buffering alternate version..."
+        VersionAudioAligner.CutPhase.MEASURING -> "Measuring 10ms audio alignment..."
+        VersionAudioAligner.CutPhase.ALIGNED -> {
+            val sec = (status.offsetMs ?: 0L) / 1000.0
+            val sign = if (sec >= 0.0) "+" else ""
+            val cacheNote = if (status.fromCache) " (cached)" else ""
+            String.format(java.util.Locale.US, "Aligned %s%.2fs%s", sign, sec, cacheNote)
+        }
+        VersionAudioAligner.CutPhase.FAILED -> status.message ?: "Alignment fallback (0ms)"
+    }
+    val borderTint = when (status.phase) {
+        VersionAudioAligner.CutPhase.ALIGNED -> Color(0xFF4ADE80)
+        VersionAudioAligner.CutPhase.FAILED -> Color(0xFFF59E0B)
+        else -> Color(0xFFC4B5FD)
+    }
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color(0xDD111218))
+            .border(1.dp, borderTint.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 11.sp),
+            color = borderTint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

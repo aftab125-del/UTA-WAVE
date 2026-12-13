@@ -5,8 +5,16 @@ data class CanvasArtwork(
     val artist: String? = null,
     val albumName: String? = null,
     val videoUrl: String? = null,
-    val animated: String? = null
+    val animated: String? = null,
+    val source: String? = null,
+    val clipStartMs: Long? = null,
+    val clipEndMs: Long? = null
 ) {
     val preferredAnimationUrl: String?
-        get() = animated ?: videoUrl
+        get() = animated?.takeIf { it.isNotBlank() } ?: videoUrl?.takeIf { it.isNotBlank() }
 }
+
+data class CanvasProviderOutcome(
+    val artwork: CanvasArtwork? = null,
+    val networkFailed: Boolean = false
+)

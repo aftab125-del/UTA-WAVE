@@ -3,6 +3,7 @@ package com.uta.wave.ui.components
 import android.view.TextureView
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import androidx.annotation.OptIn as AndroidxOptIn
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
@@ -20,34 +21,43 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
-import java.util.Locale
+import com.uta.wave.data.canvas.CanvasPlaybackSupport
 
+@AndroidxOptIn(UnstableApi::class)
 @Composable
 fun CanvasArtworkPlayer(
     primaryUrl: String?,
     fallbackUrl: String? = null,
     isPlaying: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    resizeMode: Int = AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
+    clipStartMs: Long? = null,
+    clipEndMs: Long? = null
 ) {
     val context = LocalContext.current
-    val primary = primaryUrl?.takeIf { it.isNotBlank() }
-    val fallback = fallbackUrl?.takeIf { it.isNotBlank() }
-    val initial = primary ?: fallback ?: return
+    val candidates = remember(primaryUrl, fallbackUrl) {
+        CanvasPlaybackSupport.buildPlaybackOrder(primaryUrl, fallbackUrl)
+    }
+    if (candidates.isEmpty()) return
 
-    var currentUrl by remember(initial) { mutableStateOf(initial) }
-    var isVideoReady by remember(initial) { mutableStateOf(false) }
-    var videoAspectRatio by remember(initial) { mutableFloatStateOf(1f) }
+    val clipWindow = remember(clipStartMs, clipEndMs) {
+        CanvasPlaybackSupport.resolveClipWindow(clipStartMs, clipEndMs)
+    }
+    var activeUrl by remember(candidates) { mutableStateOf(candidates.first()) }
+    var isVideoReady by remember(candidates, clipWindow) { mutableStateOf(false) }
+    var videoAspectRatio by remember(candidates) { mutableFloatStateOf(1f) }
 
     val exoPlayer = remember {
         ExoPlayer.Builder(context).build().apply {
             trackSelectionParameters = trackSelectionParameters.buildUpon()
                 .setForceHighestSupportedBitrate(true)
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
                 .build()
             setAudioAttributes(
                 AudioAttributes.Builder()
@@ -69,16 +79,16 @@ fun CanvasArtworkPlayer(
         }
     }
 
-    DisposableEffect(exoPlayer, primary, fallback) {
+    DisposableEffect(exoPlayer, candidates) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                val next = when (currentUrl) {
-                    primary -> fallback
-                    else -> null
-                }
-                if (!next.isNullOrBlank()) {
-                    currentUrl = next
-                    isVideoReady = false
+                isVideoReady = false
+                val next = CanvasPlaybackSupport.nextFallbackUrl(candidates, activeUrl)
+                if (next != null) {
+                    activeUrl = next
+                } else {
+                    exoPlayer.stop()
+                    exoPlayer.clearMediaItems()
                 }
             }
 
@@ -88,7 +98,7 @@ fun CanvasArtworkPlayer(
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) {
-                    videoAspectRatio = videoSize.width.toFloat() / videoSize.height
+                    videoAspectRatio = (videoSize.width.toFloat() / videoSize.height).coerceIn(0.25f, 4f)
                 }
             }
         }
@@ -98,25 +108,24 @@ fun CanvasArtworkPlayer(
         }
     }
 
-    LaunchedEffect(currentUrl, exoPlayer) {
-        val normalized = currentUrl.trim()
-        val mimeType = when {
-            normalized.contains(".m3u8", ignoreCase = true) ||
-                    normalized.lowercase(Locale.ROOT).split('?').first().endsWith(".m3u8") ->
-                MimeTypes.APPLICATION_M3U8
-            normalized.lowercase(Locale.ROOT).contains(".mp4") ->
-                MimeTypes.VIDEO_MP4
-            else -> MimeTypes.VIDEO_MP4
+    LaunchedEffect(activeUrl, clipWindow, exoPlayer) {
+        val normalized = activeUrl.trim()
+        val mediaItemBuilder = MediaItem.Builder().setUri(normalized)
+        CanvasPlaybackSupport.resolveCanvasMimeType(normalized)?.let { mimeType ->
+            mediaItemBuilder.setMimeType(mimeType)
         }
-
-        val mediaItem = MediaItem.Builder()
-            .setUri(normalized)
-            .setMimeType(mimeType)
-            .build()
+        clipWindow?.let { (startMs, endMs) ->
+            mediaItemBuilder.setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(startMs)
+                    .setEndPositionMs(endMs)
+                    .build()
+            )
+        }
 
         exoPlayer.stop()
         isVideoReady = false
-        exoPlayer.setMediaItem(mediaItem)
+        exoPlayer.setMediaItem(mediaItemBuilder.build())
         exoPlayer.prepare()
         exoPlayer.playWhenReady = isPlaying
     }
@@ -137,7 +146,7 @@ fun CanvasArtworkPlayer(
         factory = { viewContext ->
             AspectRatioFrameLayout(viewContext).apply {
                 layoutParams = ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
-                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                this.resizeMode = resizeMode
 
                 val textureView = TextureView(viewContext).apply {
                     layoutParams = ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
@@ -148,6 +157,9 @@ fun CanvasArtworkPlayer(
             }
         },
         update = { view ->
+            if (view.resizeMode != resizeMode) {
+                view.resizeMode = resizeMode
+            }
             view.setAspectRatio(videoAspectRatio)
         },
         modifier = modifier.alpha(alpha)

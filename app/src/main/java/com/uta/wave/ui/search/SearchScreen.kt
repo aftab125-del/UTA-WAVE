@@ -28,6 +28,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
@@ -40,6 +42,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +62,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.uta.wave.data.extensions.ExtensionManager
+import com.uta.wave.data.modules.ModuleManager
 import com.uta.wave.data.innertube.AlbumCard
 import com.uta.wave.data.innertube.ArtistCard
 import com.uta.wave.data.innertube.InnerTubeClient
@@ -66,6 +71,7 @@ import com.uta.wave.data.innertube.SearchCategory
 import com.uta.wave.data.innertube.SearchSummary
 import com.uta.wave.data.innertube.TrackItem
 import com.uta.wave.data.innertube.UserPlaylistItem
+import com.uta.wave.data.preferences.UserPreferences
 import com.uta.wave.player.PlaybackManager
 import com.uta.wave.ui.components.SongMenuBottomSheet
 import com.uta.wave.ui.components.TrackRow
@@ -76,6 +82,8 @@ import com.uta.wave.ui.theme.TextMuted
 import com.uta.wave.ui.theme.TextPrimary
 import com.uta.wave.ui.theme.TextSecondary
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -88,6 +96,8 @@ fun SearchScreen(
     onToggleFavorite: (TrackItem) -> Unit,
     onOpenArtist: (String) -> Unit = {},
     onOpenAlbum: (String) -> Unit = {},
+    initialQuery: String? = null,
+    onInitialQueryConsumed: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var query by remember { mutableStateOf("") }
@@ -106,6 +116,11 @@ fun SearchScreen(
 
     val context = LocalContext.current
     val playbackManager = remember { PlaybackManager.getInstance(context) }
+    val userPrefs = remember { UserPreferences.getInstance(context) }
+    val extensionManager = remember { ExtensionManager.getInstance(context) }
+    val moduleManager = remember { ModuleManager.getInstance(context) }
+    val recentSearches by userPrefs.searchHistoryFlow.collectAsState()
+    val appSettings by userPrefs.settingsFlow.collectAsState()
     val innerTubeClient = remember { InnerTubeClient() }
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
@@ -139,26 +154,69 @@ fun SearchScreen(
         focusManager.clearFocus()
     }
 
-    fun executeSearch(searchQuery: String, category: SearchCategory = selectedCategory) {
+    fun executeSearch(
+        searchQuery: String,
+        category: SearchCategory = selectedCategory,
+        saveToHistory: Boolean = true
+    ) {
         if (searchQuery.isBlank()) return
         query = searchQuery
         lastSearchedQuery = searchQuery
         suggestions = emptyList()
         isLoading = true
         focusManager.clearFocus()
+        if (saveToHistory) {
+            userPrefs.recordSearchQuery(searchQuery)
+        }
 
         scope.launch {
             when (category) {
                 SearchCategory.ALL -> {
-                    val summary = innerTubeClient.searchAll(searchQuery)
-                    searchSummary = summary
-                    trackResults = summary.tracks
-                    artistResults = summary.artists
-                    albumResults = summary.albums
-                    playlistResults = summary.playlists
+                    coroutineScope {
+                        val ytDeferred = async { innerTubeClient.searchAll(searchQuery) }
+                        val extDeferred = async {
+                            if (appSettings.dataSaverEnabled) {
+                                emptyList()
+                            } else {
+                                val addonHits = if (extensionManager.hasEnabledAddons()) extensionManager.search(searchQuery) else emptyList()
+                                val modHits = if (moduleManager.hasEnabledModules()) moduleManager.search(searchQuery) else emptyList()
+                                addonHits + modHits
+                            }
+                        }
+                        val summary = ytDeferred.await()
+                        val extTracks = extDeferred.await()
+                        val mergedTracks = if (appSettings.preferExtensionAudio) {
+                            (extTracks + summary.tracks).distinctBy { it.id }
+                        } else {
+                            (summary.tracks + extTracks).distinctBy { it.id }
+                        }
+                        searchSummary = summary
+                        trackResults = mergedTracks
+                        artistResults = summary.artists
+                        albumResults = summary.albums
+                        playlistResults = summary.playlists
+                    }
                 }
                 SearchCategory.SONGS -> {
-                    trackResults = innerTubeClient.search(searchQuery)
+                    coroutineScope {
+                        val ytDeferred = async { innerTubeClient.search(searchQuery) }
+                        val extDeferred = async {
+                            if (appSettings.dataSaverEnabled) {
+                                emptyList()
+                            } else {
+                                val addonHits = if (extensionManager.hasEnabledAddons()) extensionManager.search(searchQuery) else emptyList()
+                                val modHits = if (moduleManager.hasEnabledModules()) moduleManager.search(searchQuery) else emptyList()
+                                addonHits + modHits
+                            }
+                        }
+                        val ytTracks = ytDeferred.await()
+                        val extTracks = extDeferred.await()
+                        trackResults = if (appSettings.preferExtensionAudio) {
+                            (extTracks + ytTracks).distinctBy { it.id }
+                        } else {
+                            (ytTracks + extTracks).distinctBy { it.id }
+                        }
+                    }
                 }
                 SearchCategory.ARTISTS -> {
                     artistResults = innerTubeClient.searchArtists(searchQuery)
@@ -174,6 +232,14 @@ fun SearchScreen(
         }
     }
 
+    LaunchedEffect(initialQuery) {
+        val pending = initialQuery?.trim()
+        if (!pending.isNullOrBlank()) {
+            executeSearch(pending, selectedCategory, saveToHistory = true)
+            onInitialQueryConsumed()
+        }
+    }
+
     LaunchedEffect(query) {
         if (query.trim().length >= 2) {
             searchJob?.cancel()
@@ -182,7 +248,7 @@ fun SearchScreen(
                 suggestions = innerTubeClient.getSearchSuggestions(query)
                 delay(300)
                 if (query.isNotBlank() && query != lastSearchedQuery) {
-                    executeSearch(query, selectedCategory)
+                    executeSearch(query, selectedCategory, saveToHistory = false)
                 }
             }
         } else if (query.isEmpty()) {
@@ -263,7 +329,7 @@ fun SearchScreen(
                             if (selectedCategory != category) {
                                 selectedCategory = category
                                 if (query.isNotBlank()) {
-                                    executeSearch(query, category)
+                                    executeSearch(query, category, saveToHistory = false)
                                 }
                             }
                         }
@@ -325,6 +391,93 @@ fun SearchScreen(
                             .padding(horizontal = 20.dp, vertical = 20.dp),
                         horizontalAlignment = Alignment.Start
                     ) {
+                        if (recentSearches.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "RECENT SEARCHES",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            letterSpacing = 1.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = ElectricViolet
+                                    )
+                                    if (appSettings.pauseSearchHistory) {
+                                        Text(
+                                            text = "PAUSED",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            ),
+                                            color = TextMuted
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "Clear",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = TextSecondary,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { userPrefs.clearSearchHistory() }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(12.dp))
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(recentSearches, key = { it }) { item ->
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(20.dp))
+                                            .background(SurfaceElevated)
+                                            .clickable { executeSearch(item) }
+                                            .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.History,
+                                            contentDescription = null,
+                                            tint = TextMuted,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = item,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontWeight = FontWeight.Medium,
+                                                fontSize = 13.sp
+                                            ),
+                                            color = TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = "Remove search",
+                                            tint = TextSecondary,
+                                            modifier = Modifier
+                                                .size(18.dp)
+                                                .clip(CircleShape)
+                                                .clickable { userPrefs.removeSearchQuery(item) }
+                                                .padding(2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(24.dp))
+                        }
+
                         Text(
                             text = "QUICK DISCOVERY",
                             style = MaterialTheme.typography.labelMedium.copy(

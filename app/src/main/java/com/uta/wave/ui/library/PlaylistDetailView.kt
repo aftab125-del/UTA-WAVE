@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
@@ -139,12 +140,17 @@ fun PlaylistDetailView(
     var sortOrder by remember { mutableStateOf(PlaylistSortOrder.CUSTOM) }
     var showSortDropdown by remember { mutableStateOf(false) }
 
-    // Track context menu state
+    // Track context menu & batch selection state
     var selectedTrackMenu by remember { mutableStateOf<TrackItem?>(null) }
+    var isSelectionMode by remember { mutableStateOf(false) }
+    var selectedTrackIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     val downloadingIds by downloadManager.downloadingIds.collectAsState()
     val batchProgress by downloadManager.batchProgress.collectAsState()
     val downloadedTracks by localDatabase.downloadsFlow.collectAsState(initial = emptyList())
+    val favoritesList by localDatabase.favoritesFlow.collectAsState(initial = emptyList())
+    val allPlaylists by localDatabase.playlistsFlow.collectAsState(initial = emptyList())
+    val favoriteIdSet = remember(favoritesList) { favoritesList.map { it.id }.toSet() }
     val downloadedSet = remember(downloadedTracks) {
         downloadedTracks.flatMap { listOf(it.id, it.videoId, "youtube:${it.videoId}", it.id.removePrefix("youtube:")) }.toSet()
     }
@@ -163,6 +169,10 @@ fun PlaylistDetailView(
     BackHandler(enabled = selectedTrackMenu != null) {
         selectedTrackMenu = null
     }
+    BackHandler(enabled = isSelectionMode) {
+        isSelectionMode = false
+        selectedTrackIds = emptySet()
+    }
     BackHandler(enabled = showSortDropdown) {
         showSortDropdown = false
     }
@@ -179,7 +189,7 @@ fun PlaylistDetailView(
     BackHandler(enabled = isReorderMode) {
         isReorderMode = false
     }
-    BackHandler(enabled = !isSearchActive && !isReorderMode && !showEditDialog && !showDeleteConfirmDialog && !showSortDropdown && selectedTrackMenu == null) {
+    BackHandler(enabled = !isSelectionMode && !isSearchActive && !isReorderMode && !showEditDialog && !showDeleteConfirmDialog && !showSortDropdown && selectedTrackMenu == null) {
         onNavigateBack()
     }
 
@@ -251,6 +261,23 @@ fun PlaylistDetailView(
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = {
+                            if (isSelectionMode) {
+                                isSelectionMode = false
+                                selectedTrackIds = emptySet()
+                            } else {
+                                isReorderMode = false
+                                isSelectionMode = true
+                            }
+                        }) {
+                            Icon(
+                                imageVector = Icons.Default.Checklist,
+                                contentDescription = "Batch Select",
+                                tint = if (isSelectionMode) BlushRose else TextSecondary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
                         // Search toggle
                         IconButton(onClick = {
                             isSearchActive = !isSearchActive
@@ -414,7 +441,6 @@ fun PlaylistDetailView(
                             onClick = {
                                 if (filteredTracks.isNotEmpty()) {
                                     playbackManager.playTrack(filteredTracks.first(), filteredTracks, playlist.id, playlistName)
-                                    onPlayTrack(filteredTracks.first(), filteredTracks)
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = BlushRose),
@@ -432,9 +458,6 @@ fun PlaylistDetailView(
                             onClick = {
                                 if (filteredTracks.isNotEmpty()) {
                                     playbackManager.playShuffled(filteredTracks, playlist.id, playlistName)
-                                    val currentPlaying = playbackManager.state.value.currentTrack ?: filteredTracks.first()
-                                    val currentQueue = playbackManager.state.value.queue
-                                    onPlayTrack(currentPlaying, currentQueue)
                                 }
                             },
                             shape = RoundedCornerShape(24.dp),
@@ -634,14 +657,29 @@ fun PlaylistDetailView(
                         )
                     } else {
                         // Standard Interactive TrackRow
+                        val checked = track.id in selectedTrackIds
                         TrackRow(
                             track = track,
                             isCurrent = track.id == currentTrackId,
                             isPlaying = isPlaying && track.id == currentTrackId,
-                            isFavorite = true,
+                            isFavorite = track.id in favoriteIdSet,
+                            selectionMode = isSelectionMode,
+                            isSelected = checked,
                             onTrackClick = {
-                                playbackManager.playTrack(track, filteredTracks, playlist.id, playlistName)
-                                onPlayTrack(track, filteredTracks)
+                                if (isSelectionMode) {
+                                    selectedTrackIds = if (checked) {
+                                        selectedTrackIds - track.id
+                                    } else {
+                                        selectedTrackIds + track.id
+                                    }
+                                } else {
+                                    playbackManager.playTrack(track, filteredTracks, playlist.id, playlistName)
+                                }
+                            },
+                            onLongClick = {
+                                isReorderMode = false
+                                isSelectionMode = true
+                                selectedTrackIds = selectedTrackIds + track.id
                             },
                             onToggleFavorite = { onToggleFavorite(track) },
                             onMoreClick = {
@@ -651,6 +689,82 @@ fun PlaylistDetailView(
                     }
                 }
             }
+        }
+
+        if (isSelectionMode) {
+            val selectedTracks = remember(filteredTracks, selectedTrackIds) {
+                filteredTracks.filter { it.id in selectedTrackIds }
+            }
+            com.uta.wave.ui.components.SelectionSongsMenu(
+                selectedCount = selectedTracks.size,
+                totalCount = filteredTracks.size,
+                playlists = allPlaylists.filter { it.id != playlist.id },
+                canRemoveFromCurrent = true,
+                onSelectAllToggle = {
+                    selectedTrackIds = if (selectedTrackIds.size >= filteredTracks.size && filteredTracks.isNotEmpty()) {
+                        emptySet()
+                    } else {
+                        filteredTracks.map { it.id }.toSet()
+                    }
+                },
+                onPlaySelected = {
+                    if (selectedTracks.isNotEmpty()) {
+                        playbackManager.playTrack(selectedTracks.first(), selectedTracks)
+                        isSelectionMode = false
+                        selectedTrackIds = emptySet()
+                    }
+                },
+                onPlayNextSelected = {
+                    selectedTracks.asReversed().forEach { playbackManager.addToQueue(it, insertNext = true) }
+                    Toast.makeText(context, "Added ${selectedTracks.size} to play next", Toast.LENGTH_SHORT).show()
+                    isSelectionMode = false
+                    selectedTrackIds = emptySet()
+                },
+                onAddToQueueSelected = {
+                    selectedTracks.forEach { playbackManager.addToQueue(it, insertNext = false) }
+                    Toast.makeText(context, "Queued ${selectedTracks.size} tracks", Toast.LENGTH_SHORT).show()
+                    isSelectionMode = false
+                    selectedTrackIds = emptySet()
+                },
+                onAddToPlaylist = { targetPl ->
+                    scope.launch {
+                        localDatabase.addTracksToPlaylist(targetPl.id, selectedTracks)
+                        Toast.makeText(context, "Added ${selectedTracks.size} to ${targetPl.name}", Toast.LENGTH_SHORT).show()
+                        isSelectionMode = false
+                        selectedTrackIds = emptySet()
+                    }
+                },
+                onDownloadSelected = {
+                    downloadManager.downloadTracks(selectedTracks)
+                    Toast.makeText(context, "Downloading ${selectedTracks.size} tracks", Toast.LENGTH_SHORT).show()
+                    isSelectionMode = false
+                    selectedTrackIds = emptySet()
+                },
+                onLikeSelected = {
+                    scope.launch {
+                        localDatabase.addFavorites(selectedTracks)
+                        Toast.makeText(context, "Liked ${selectedTracks.size} tracks", Toast.LENGTH_SHORT).show()
+                        isSelectionMode = false
+                        selectedTrackIds = emptySet()
+                    }
+                },
+                onRemoveSelected = {
+                    scope.launch {
+                        selectedTracks.forEach { t -> localDatabase.removeTrackFromPlaylist(playlist.id, t.id) }
+                        refreshTracks()
+                        Toast.makeText(context, "Removed ${selectedTracks.size} tracks", Toast.LENGTH_SHORT).show()
+                        isSelectionMode = false
+                        selectedTrackIds = emptySet()
+                    }
+                },
+                onDismiss = {
+                    isSelectionMode = false
+                    selectedTrackIds = emptySet()
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 86.dp)
+            )
         }
     }
 

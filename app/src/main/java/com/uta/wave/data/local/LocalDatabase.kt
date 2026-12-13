@@ -34,7 +34,7 @@ class LocalDatabase private constructor(context: Context) :
 
     companion object {
         private const val DATABASE_NAME = "utaverse_wave.db"
-        private const val DATABASE_VERSION = 1
+        private const val DATABASE_VERSION = LocalDatabaseMigrations.CURRENT_VERSION
 
         @Volatile
         private var INSTANCE: LocalDatabase? = null
@@ -70,14 +70,17 @@ class LocalDatabase private constructor(context: Context) :
     private val _speedDialFlow = MutableStateFlow<List<TrackItem>>(emptyList())
     val speedDialFlow: StateFlow<List<TrackItem>> = _speedDialFlow.asStateFlow()
 
+    private val _customEditsVersionFlow = MutableStateFlow(0)
+    val customEditsVersionFlow: StateFlow<Int> = _customEditsVersionFlow.asStateFlow()
+
+    private val _inProgressEpisodesFlow = MutableStateFlow<List<com.uta.wave.data.podcast.EpisodeProgressRecord>>(emptyList())
+    val inProgressEpisodesFlow: StateFlow<List<com.uta.wave.data.podcast.EpisodeProgressRecord>> = _inProgressEpisodesFlow.asStateFlow()
+
+    private val _followedPodcastsFlow = MutableStateFlow<List<com.uta.wave.data.innertube.PodcastShowItem>>(emptyList())
+    val followedPodcastsFlow: StateFlow<List<com.uta.wave.data.innertube.PodcastShowItem>> = _followedPodcastsFlow.asStateFlow()
+
     init {
-        ensureRecognizedTable()
-        ensureDownloadsTable()
-        ensureListeningLogsTable()
-        ensureHiddenSongsTable()
-        ensureSpeedDialTable()
-        ensurePlaylistDeletedTracksTable()
-        ensureDeletedPlaylistsTable()
+        ensureBaselineSchemaIntegrity()
         refreshAllFlows()
         CoroutineScope(Dispatchers.IO).launch {
             if (restoreAutoBackupIfEmpty()) {
@@ -88,266 +91,23 @@ class LocalDatabase private constructor(context: Context) :
     }
 
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL(
-            """
-            CREATE TABLE tracks (
-                id TEXT PRIMARY KEY NOT NULL,
-                video_id TEXT NOT NULL,
-                title TEXT NOT NULL,
-                artist TEXT NOT NULL,
-                album TEXT,
-                artwork_url TEXT NOT NULL,
-                duration_seconds INTEGER NOT NULL DEFAULT 0,
-                is_synced_lyrics INTEGER NOT NULL DEFAULT 0,
-                cached_at INTEGER NOT NULL
-            )
-            """.trimIndent()
-        )
-        db.execSQL("CREATE INDEX idx_tracks_video_id ON tracks (video_id)")
-
-        db.execSQL(
-            """
-            CREATE TABLE playlists (
-                id TEXT PRIMARY KEY NOT NULL,
-                name TEXT NOT NULL,
-                description TEXT,
-                created_at INTEGER NOT NULL,
-                updated_at INTEGER NOT NULL
-            )
-            """.trimIndent()
-        )
-
-        db.execSQL(
-            """
-            CREATE TABLE playlist_tracks (
-                playlist_id TEXT NOT NULL,
-                track_id TEXT NOT NULL,
-                position INTEGER NOT NULL DEFAULT 0,
-                added_at INTEGER NOT NULL,
-                PRIMARY KEY (playlist_id, track_id),
-                FOREIGN KEY (playlist_id) REFERENCES playlists (id) ON DELETE CASCADE,
-                FOREIGN KEY (track_id) REFERENCES tracks (id) ON DELETE CASCADE
-            )
-            """.trimIndent()
-        )
-        db.execSQL("CREATE INDEX idx_playlist_tracks_pos ON playlist_tracks (playlist_id, position)")
-
-        db.execSQL(
-            """
-            CREATE TABLE favorites (
-                track_id TEXT PRIMARY KEY NOT NULL,
-                liked_at INTEGER NOT NULL,
-                FOREIGN KEY (track_id) REFERENCES tracks (id) ON DELETE CASCADE
-            )
-            """.trimIndent()
-        )
-        db.execSQL("CREATE INDEX idx_favorites_liked_at ON favorites (liked_at DESC)")
-
-        db.execSQL(
-            """
-            CREATE TABLE history (
-                track_id TEXT PRIMARY KEY NOT NULL,
-                last_played_at INTEGER NOT NULL,
-                play_count INTEGER NOT NULL DEFAULT 1,
-                FOREIGN KEY (track_id) REFERENCES tracks (id) ON DELETE CASCADE
-            )
-            """.trimIndent()
-        )
-        db.execSQL("CREATE INDEX idx_history_last_played ON history (last_played_at DESC)")
-
-        db.execSQL(
-            """
-            CREATE TABLE IF NOT EXISTS listening_logs (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                track_id TEXT NOT NULL,
-                timestamp INTEGER NOT NULL,
-                duration_seconds INTEGER NOT NULL DEFAULT 180,
-                FOREIGN KEY (track_id) REFERENCES tracks (id) ON DELETE CASCADE
-            )
-            """.trimIndent()
-        )
-        db.execSQL("CREATE INDEX IF NOT EXISTS idx_listening_logs_time ON listening_logs (timestamp DESC)")
-
-        db.execSQL(
-            """
-            CREATE TABLE IF NOT EXISTS hidden_songs (
-                track_id TEXT PRIMARY KEY NOT NULL,
-                hidden_at INTEGER NOT NULL
-            )
-            """.trimIndent()
-        )
-
-        db.execSQL(
-            """
-            CREATE TABLE IF NOT EXISTS speed_dial (
-                track_id TEXT PRIMARY KEY NOT NULL,
-                pinned_at INTEGER NOT NULL,
-                FOREIGN KEY (track_id) REFERENCES tracks (id) ON DELETE CASCADE
-            )
-            """.trimIndent()
-        )
-        db.execSQL("CREATE INDEX IF NOT EXISTS idx_speed_dial_time ON speed_dial (pinned_at DESC)")
-
-        db.execSQL(
-            """
-            CREATE TABLE IF NOT EXISTS playlist_deleted_tracks (
-                playlist_id TEXT NOT NULL,
-                track_id TEXT NOT NULL,
-                video_id TEXT NOT NULL,
-                deleted_at INTEGER NOT NULL,
-                PRIMARY KEY (playlist_id, track_id)
-            )
-            """.trimIndent()
-        )
-        db.execSQL("CREATE INDEX IF NOT EXISTS idx_playlist_deleted_tracks ON playlist_deleted_tracks (playlist_id, video_id)")
-
-        db.execSQL(
-            """
-            CREATE TABLE IF NOT EXISTS deleted_playlists (
-                playlist_id TEXT PRIMARY KEY NOT NULL,
-                deleted_at INTEGER NOT NULL
-            )
-            """.trimIndent()
-        )
-        db.execSQL("CREATE INDEX IF NOT EXISTS idx_deleted_playlists ON deleted_playlists (playlist_id)")
+        LocalDatabaseMigrations.createBaselineSchema(AndroidSqliteSchemaExecutor(db))
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Migration strategy
+        AppLogger.i("Upgrading LocalDatabase from v$oldVersion to v$newVersion")
+        LocalDatabaseMigrations.runMigrations(
+            exec = AndroidSqliteSchemaExecutor(db),
+            oldVersion = oldVersion,
+            newVersion = newVersion
+        )
     }
 
-    private fun ensureListeningLogsTable() {
+    private fun ensureBaselineSchemaIntegrity() {
         try {
-            val db = writableDatabase
-            db.execSQL(
-                """
-                CREATE TABLE IF NOT EXISTS listening_logs (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    track_id TEXT NOT NULL,
-                    timestamp INTEGER NOT NULL,
-                    duration_seconds INTEGER NOT NULL DEFAULT 180,
-                    FOREIGN KEY (track_id) REFERENCES tracks (id) ON DELETE CASCADE
-                )
-                """.trimIndent()
-            )
-            db.execSQL("CREATE INDEX IF NOT EXISTS idx_listening_logs_time ON listening_logs (timestamp DESC)")
+            LocalDatabaseMigrations.ensureBaselineIntegrity(AndroidSqliteSchemaExecutor(writableDatabase))
         } catch (e: Exception) {
-            // ignore
-        }
-    }
-
-    private fun ensureRecognizedTable() {
-        try {
-            val db = writableDatabase
-            db.execSQL(
-                """
-                CREATE TABLE IF NOT EXISTS recognized (
-                    track_id TEXT PRIMARY KEY NOT NULL,
-                    recognized_at INTEGER NOT NULL,
-                    FOREIGN KEY (track_id) REFERENCES tracks (id) ON DELETE CASCADE
-                )
-                """.trimIndent()
-            )
-            db.execSQL("CREATE INDEX IF NOT EXISTS idx_recognized_time ON recognized (recognized_at DESC)")
-        } catch (e: Exception) {
-            // ignore
-        }
-    }
-
-    private fun ensureDownloadsTable() {
-        try {
-            val db = writableDatabase
-            db.execSQL(
-                """
-                CREATE TABLE IF NOT EXISTS downloads (
-                    track_id TEXT PRIMARY KEY NOT NULL,
-                    file_path TEXT NOT NULL,
-                    downloaded_at INTEGER NOT NULL,
-                    file_size_bytes INTEGER NOT NULL DEFAULT 0,
-                    quality TEXT NOT NULL DEFAULT 'LOSSLESS',
-                    FOREIGN KEY (track_id) REFERENCES tracks (id) ON DELETE CASCADE
-                )
-                """.trimIndent()
-            )
-            try {
-                db.execSQL("ALTER TABLE downloads ADD COLUMN quality TEXT NOT NULL DEFAULT 'LOSSLESS'")
-            } catch (e: Exception) {
-                // column already exists
-            }
-            db.execSQL("CREATE INDEX IF NOT EXISTS idx_downloads_time ON downloads (downloaded_at DESC)")
-        } catch (e: Exception) {
-            // ignore
-        }
-    }
-
-    private fun ensureHiddenSongsTable() {
-        try {
-            val db = writableDatabase
-            db.execSQL(
-                """
-                CREATE TABLE IF NOT EXISTS hidden_songs (
-                    track_id TEXT PRIMARY KEY NOT NULL,
-                    hidden_at INTEGER NOT NULL
-                )
-                """.trimIndent()
-            )
-        } catch (e: Exception) {
-            // ignore
-        }
-    }
-
-    private fun ensureSpeedDialTable() {
-        try {
-            val db = writableDatabase
-            db.execSQL(
-                """
-                CREATE TABLE IF NOT EXISTS speed_dial (
-                    track_id TEXT PRIMARY KEY NOT NULL,
-                    pinned_at INTEGER NOT NULL,
-                    FOREIGN KEY (track_id) REFERENCES tracks (id) ON DELETE CASCADE
-                )
-                """.trimIndent()
-            )
-            db.execSQL("CREATE INDEX IF NOT EXISTS idx_speed_dial_time ON speed_dial (pinned_at DESC)")
-        } catch (e: Exception) {
-            // ignore
-        }
-    }
-
-    private fun ensurePlaylistDeletedTracksTable() {
-        try {
-            val db = writableDatabase
-            db.execSQL(
-                """
-                CREATE TABLE IF NOT EXISTS playlist_deleted_tracks (
-                    playlist_id TEXT NOT NULL,
-                    track_id TEXT NOT NULL,
-                    video_id TEXT NOT NULL,
-                    deleted_at INTEGER NOT NULL,
-                    PRIMARY KEY (playlist_id, track_id)
-                )
-                """.trimIndent()
-            )
-            db.execSQL("CREATE INDEX IF NOT EXISTS idx_playlist_deleted_tracks ON playlist_deleted_tracks (playlist_id, video_id)")
-        } catch (e: Exception) {
-            AppLogger.w("ensurePlaylistDeletedTracksTable error: ${e.message}")
-        }
-    }
-
-    private fun ensureDeletedPlaylistsTable() {
-        try {
-            val db = writableDatabase
-            db.execSQL(
-                """
-                CREATE TABLE IF NOT EXISTS deleted_playlists (
-                    playlist_id TEXT PRIMARY KEY NOT NULL,
-                    deleted_at INTEGER NOT NULL
-                )
-                """.trimIndent()
-            )
-            db.execSQL("CREATE INDEX IF NOT EXISTS idx_deleted_playlists ON deleted_playlists (playlist_id)")
-        } catch (e: Exception) {
-            AppLogger.w("ensureDeletedPlaylistsTable error: ${e.message}")
+            AppLogger.w("ensureBaselineSchemaIntegrity error: ${e.message}")
         }
     }
 
@@ -361,6 +121,8 @@ class LocalDatabase private constructor(context: Context) :
             _weeklySummaryFlow.value = queryWeeklyListeningSummarySync()
             _hiddenTrackIdsFlow.value = queryHiddenTrackIdsSync()
             _speedDialFlow.value = querySpeedDialTracksSync()
+            _inProgressEpisodesFlow.value = queryInProgressEpisodesSync()
+            _followedPodcastsFlow.value = queryFollowedPodcastsSync()
         } catch (e: Exception) {
             // ignore
         }
@@ -668,6 +430,171 @@ class LocalDatabase private constructor(context: Context) :
         refreshAllFlows()
     }
 
+    fun getSongCustomEditSync(trackId: String, videoId: String? = null): SongCustomEdit? {
+        if (trackId.isBlank() && videoId.isNullOrBlank()) return null
+        val db = readableDatabase
+        return try {
+            val cleanVid = videoId?.takeIf { it.isNotBlank() }
+            val query = if (cleanVid != null) {
+                db.rawQuery(
+                    """
+                    SELECT track_id, video_id, custom_lrc, lyrics_offset_ms,
+                           custom_title, custom_artist, custom_album, custom_artwork_uri, updated_at
+                    FROM song_custom_edits
+                    WHERE track_id = ? OR video_id = ?
+                    ORDER BY CASE WHEN track_id = ? THEN 0 ELSE 1 END, updated_at DESC
+                    LIMIT 1
+                    """.trimIndent(),
+                    arrayOf(trackId, cleanVid, trackId)
+                )
+            } else {
+                db.rawQuery(
+                    """
+                    SELECT track_id, video_id, custom_lrc, lyrics_offset_ms,
+                           custom_title, custom_artist, custom_album, custom_artwork_uri, updated_at
+                    FROM song_custom_edits
+                    WHERE track_id = ?
+                    LIMIT 1
+                    """.trimIndent(),
+                    arrayOf(trackId)
+                )
+            }
+            query.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    SongCustomEdit(
+                        trackId = cursor.getString(0),
+                        videoId = if (cursor.isNull(1)) null else cursor.getString(1),
+                        customLrc = if (cursor.isNull(2)) null else cursor.getString(2),
+                        lyricsOffsetMs = cursor.getLong(3),
+                        customTitle = if (cursor.isNull(4)) null else cursor.getString(4),
+                        customArtist = if (cursor.isNull(5)) null else cursor.getString(5),
+                        customAlbum = if (cursor.isNull(6)) null else cursor.getString(6),
+                        customArtworkUri = if (cursor.isNull(7)) null else cursor.getString(7),
+                        updatedAt = cursor.getLong(8)
+                    )
+                } else {
+                    null
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun getSongCustomEdit(trackId: String, videoId: String? = null): SongCustomEdit? =
+        withContext(Dispatchers.IO) { getSongCustomEditSync(trackId, videoId) }
+
+    suspend fun saveSongCustomEdit(edit: SongCustomEdit) = withContext(Dispatchers.IO) {
+        val db = writableDatabase
+        val normalizedOffset = edit.lyricsOffsetMs.coerceIn(-10_000L, 10_000L)
+        val now = System.currentTimeMillis()
+        val values = ContentValues().apply {
+            put("track_id", edit.trackId)
+            put("video_id", edit.videoId?.takeIf { it.isNotBlank() })
+            put("custom_lrc", edit.customLrc?.takeIf { it.isNotBlank() })
+            put("lyrics_offset_ms", normalizedOffset)
+            put("custom_title", edit.customTitle?.trim()?.takeIf { it.isNotBlank() })
+            put("custom_artist", edit.customArtist?.trim()?.takeIf { it.isNotBlank() })
+            put("custom_album", edit.customAlbum?.trim()?.takeIf { it.isNotBlank() })
+            put("custom_artwork_uri", edit.customArtworkUri?.trim()?.takeIf { it.isNotBlank() })
+            put("updated_at", now)
+        }
+        db.insertWithOnConflict("song_custom_edits", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+
+        val trackValues = ContentValues().apply {
+            edit.customTitle?.trim()?.takeIf { it.isNotBlank() }?.let { put("title", it) }
+            edit.customArtist?.trim()?.takeIf { it.isNotBlank() }?.let { put("artist", it) }
+            if (edit.customAlbum != null) {
+                put("album", edit.customAlbum.trim().ifBlank { null })
+            }
+            edit.customArtworkUri?.trim()?.takeIf { it.isNotBlank() }?.let { put("artwork_url", it) }
+        }
+        if (trackValues.size() > 0) {
+            db.update("tracks", trackValues, "id = ?", arrayOf(edit.trackId))
+        }
+        _customEditsVersionFlow.value += 1
+        refreshAllFlows()
+    }
+
+    suspend fun updateLyricsOffset(trackId: String, videoId: String?, offsetMs: Long) =
+        withContext(Dispatchers.IO) {
+            val existing = getSongCustomEditSync(trackId, videoId)
+            val updated = (existing ?: SongCustomEdit(trackId = trackId, videoId = videoId))
+                .copy(
+                    videoId = videoId?.takeIf { it.isNotBlank() } ?: existing?.videoId,
+                    lyricsOffsetMs = offsetMs.coerceIn(-10_000L, 10_000L)
+                )
+            saveSongCustomEdit(updated)
+        }
+
+    suspend fun clearCustomLyrics(trackId: String, videoId: String?) =
+        withContext(Dispatchers.IO) {
+            val existing = getSongCustomEditSync(trackId, videoId) ?: return@withContext
+            saveSongCustomEdit(existing.copy(customLrc = null))
+        }
+
+    fun applyCustomEditToTrack(track: TrackItem): TrackItem {
+        val edit = getSongCustomEditSync(track.id, track.videoId) ?: return track
+        return track.copy(
+            title = edit.customTitle?.takeIf { it.isNotBlank() } ?: track.title,
+            artist = edit.customArtist?.takeIf { it.isNotBlank() } ?: track.artist,
+            album = edit.customAlbum?.takeIf { it.isNotBlank() } ?: track.album,
+            artworkUrl = edit.customArtworkUri?.takeIf { it.isNotBlank() } ?: track.artworkUrl
+        )
+    }
+
+    fun getBeatAnalysisSync(trackId: String): BeatAnalysisRecord? {
+        val cleanId = trackId.trim()
+        if (cleanId.isBlank()) return null
+        return try {
+            readableDatabase.rawQuery(
+                """
+                SELECT track_id, bpm, first_beat_offset_ms, confidence,
+                       mix_in_point_ms, mix_out_point_ms, key_pitch_class, key_is_minor, analyzed_at
+                FROM beat_analysis
+                WHERE track_id = ?
+                LIMIT 1
+                """.trimIndent(),
+                arrayOf(cleanId)
+            ).use { c ->
+                if (!c.moveToFirst()) return null
+                BeatAnalysisRecord(
+                    trackId = c.getString(0),
+                    bpm = c.getFloat(1),
+                    firstBeatOffsetMs = c.getLong(2),
+                    confidence = c.getFloat(3),
+                    mixInPointMs = if (c.isNull(4)) null else c.getLong(4),
+                    mixOutPointMs = if (c.isNull(5)) null else c.getLong(5),
+                    keyPitchClass = if (c.isNull(6)) null else c.getInt(6),
+                    keyIsMinor = if (c.isNull(7)) null else c.getInt(7) != 0,
+                    analyzedAt = c.getLong(8)
+                )
+            }
+        } catch (e: Exception) {
+            AppLogger.e("getBeatAnalysisSync error for $cleanId", e)
+            null
+        }
+    }
+
+    suspend fun saveBeatAnalysis(record: BeatAnalysisRecord) = withContext(Dispatchers.IO) {
+        try {
+            val values = ContentValues().apply {
+                put("track_id", record.trackId)
+                put("bpm", record.bpm)
+                put("first_beat_offset_ms", record.firstBeatOffsetMs)
+                put("confidence", record.confidence)
+                if (record.mixInPointMs != null) put("mix_in_point_ms", record.mixInPointMs) else putNull("mix_in_point_ms")
+                if (record.mixOutPointMs != null) put("mix_out_point_ms", record.mixOutPointMs) else putNull("mix_out_point_ms")
+                if (record.keyPitchClass != null) put("key_pitch_class", record.keyPitchClass) else putNull("key_pitch_class")
+                if (record.keyIsMinor != null) put("key_is_minor", if (record.keyIsMinor) 1 else 0) else putNull("key_is_minor")
+                put("analyzed_at", record.analyzedAt)
+            }
+            writableDatabase.insertWithOnConflict("beat_analysis", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+        } catch (e: Exception) {
+            AppLogger.e("saveBeatAnalysis error for ${record.trackId}", e)
+        }
+    }
+
     fun queryHiddenTrackIdsSync(): Set<String> {
         val set = mutableSetOf<String>()
         val db = readableDatabase
@@ -784,6 +711,10 @@ class LocalDatabase private constructor(context: Context) :
             db.insert("favorites", null, values)
         }
         _favoritesFlow.value = queryFavoritesSync()
+        if (!isFav) {
+            com.uta.wave.data.downloads.AudioDownloadManager.getInstance(appContext).onTrackFavorited(track)
+        }
+        com.uta.wave.data.account.AccountSyncManager.getInstance(appContext).pushFavoriteToggle(track, !isFav)
         !isFav
     }
 
@@ -812,6 +743,43 @@ class LocalDatabase private constructor(context: Context) :
             db.endTransaction()
         }
         _favoritesFlow.value = queryFavoritesSync()
+    }
+
+    /**
+     * Merges remote YouTube Music Liked tracks into local favorites without removing local-only likes,
+     * returning `(newlyAddedCount, localFavoritesMissingFromCloud)`.
+     */
+    suspend fun mergeSyncedFavorites(cloudTracks: List<TrackItem>): Pair<Int, List<TrackItem>> = withContext(Dispatchers.IO) {
+        val currentLocal = queryFavoritesSync()
+        val existingByVideoId = currentLocal.map { it.videoId }.toSet()
+        val existingById = currentLocal.map { it.id }.toSet()
+        var newlyAdded = 0
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val baseTime = System.currentTimeMillis()
+            cloudTracks.forEachIndexed { idx, track ->
+                insertTrack(track)
+                if (track.id !in existingById && track.videoId !in existingByVideoId) {
+                    val values = ContentValues().apply {
+                        put("track_id", track.id)
+                        put("liked_at", baseTime - idx * 1000L)
+                    }
+                    val rowId = db.insertWithOnConflict("favorites", null, values, SQLiteDatabase.CONFLICT_IGNORE)
+                    if (rowId != -1L) newlyAdded++
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        _favoritesFlow.value = queryFavoritesSync()
+        val cloudVideoIds = cloudTracks.map { it.videoId }.toSet()
+        val localOnlyToPush = currentLocal.filter { t ->
+            com.uta.wave.data.innertube.InnerTubeClient.isRemoteSyncableTrack(t) &&
+                t.videoId !in cloudVideoIds
+        }
+        newlyAdded to localOnlyToPush
     }
 
     suspend fun createPlaylist(name: String, description: String? = null, customId: String? = null): String = withContext(Dispatchers.IO) {
@@ -1392,6 +1360,8 @@ class LocalDatabase private constructor(context: Context) :
 
     suspend fun recordListeningTime(track: TrackItem, secondsListened: Int) = withContext(Dispatchers.IO) {
         if (secondsListened <= 0) return@withContext
+        val prefs = com.uta.wave.data.preferences.UserPreferences.getInstance(appContext)
+        if (prefs.currentSettings.pauseHistory) return@withContext
         insertTrack(track)
         val db = writableDatabase
         val logValues = ContentValues().apply {
@@ -1401,6 +1371,330 @@ class LocalDatabase private constructor(context: Context) :
         }
         db.insert("listening_logs", null, logValues)
         _weeklySummaryFlow.value = queryWeeklyListeningSummarySync()
+    }
+
+    fun getDownloadsSync(): List<TrackItem> = queryDownloadsSync()
+
+    fun queryInProgressEpisodesSync(limit: Int = 15): List<com.uta.wave.data.podcast.EpisodeProgressRecord> {
+        val list = mutableListOf<com.uta.wave.data.podcast.EpisodeProgressRecord>()
+        val db = readableDatabase
+        try {
+            db.rawQuery(
+                """
+                SELECT episode_id, video_id, title, show_name, show_browse_id, artwork_url,
+                       position_ms, duration_ms, finished, dismissed, updated_at
+                FROM podcast_progress
+                WHERE finished = 0 AND dismissed = 0 AND position_ms > 0
+                ORDER BY updated_at DESC
+                LIMIT ?
+                """.trimIndent(),
+                arrayOf(limit.toString())
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    list.add(
+                        com.uta.wave.data.podcast.EpisodeProgressRecord(
+                            episodeId = cursor.getString(0),
+                            videoId = cursor.getString(1),
+                            title = cursor.getString(2),
+                            showName = cursor.getString(3),
+                            showBrowseId = cursor.getString(4),
+                            artworkUrl = cursor.getString(5),
+                            positionMs = cursor.getLong(6),
+                            durationMs = cursor.getLong(7),
+                            finished = cursor.getInt(8) == 1,
+                            dismissed = cursor.getInt(9) == 1,
+                            updatedAt = cursor.getLong(10)
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return list
+    }
+
+    fun getEpisodeProgressSync(episodeId: String): com.uta.wave.data.podcast.EpisodeProgressRecord? {
+        if (episodeId.isBlank()) return null
+        val db = readableDatabase
+        try {
+            db.rawQuery(
+                """
+                SELECT episode_id, video_id, title, show_name, show_browse_id, artwork_url,
+                       position_ms, duration_ms, finished, dismissed, updated_at
+                FROM podcast_progress
+                WHERE episode_id = ? OR video_id = ?
+                LIMIT 1
+                """.trimIndent(),
+                arrayOf(episodeId, episodeId.removePrefix("youtube:"))
+            ).use { cursor ->
+                if (cursor.moveToFirst()) {
+                    return com.uta.wave.data.podcast.EpisodeProgressRecord(
+                        episodeId = cursor.getString(0),
+                        videoId = cursor.getString(1),
+                        title = cursor.getString(2),
+                        showName = cursor.getString(3),
+                        showBrowseId = cursor.getString(4),
+                        artworkUrl = cursor.getString(5),
+                        positionMs = cursor.getLong(6),
+                        durationMs = cursor.getLong(7),
+                        finished = cursor.getInt(8) == 1,
+                        dismissed = cursor.getInt(9) == 1,
+                        updatedAt = cursor.getLong(10)
+                    )
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return null
+    }
+
+    fun getAllEpisodeProgressMapSync(): Map<String, com.uta.wave.data.podcast.EpisodeProgressRecord> {
+        val map = HashMap<String, com.uta.wave.data.podcast.EpisodeProgressRecord>()
+        val db = readableDatabase
+        try {
+            db.rawQuery(
+                """
+                SELECT episode_id, video_id, title, show_name, show_browse_id, artwork_url,
+                       position_ms, duration_ms, finished, dismissed, updated_at
+                FROM podcast_progress
+                """.trimIndent(),
+                null
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val rec = com.uta.wave.data.podcast.EpisodeProgressRecord(
+                        episodeId = cursor.getString(0),
+                        videoId = cursor.getString(1),
+                        title = cursor.getString(2),
+                        showName = cursor.getString(3),
+                        showBrowseId = cursor.getString(4),
+                        artworkUrl = cursor.getString(5),
+                        positionMs = cursor.getLong(6),
+                        durationMs = cursor.getLong(7),
+                        finished = cursor.getInt(8) == 1,
+                        dismissed = cursor.getInt(9) == 1,
+                        updatedAt = cursor.getLong(10)
+                    )
+                    map[rec.episodeId] = rec
+                    map[rec.videoId] = rec
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return map
+    }
+
+    fun upsertEpisodeProgressSync(record: com.uta.wave.data.podcast.EpisodeProgressRecord) {
+        val db = writableDatabase
+        val values = ContentValues().apply {
+            put("episode_id", record.episodeId)
+            put("video_id", record.videoId)
+            put("title", record.title)
+            put("show_name", record.showName)
+            put("show_browse_id", record.showBrowseId)
+            put("artwork_url", record.artworkUrl)
+            put("position_ms", record.positionMs)
+            put("duration_ms", record.durationMs)
+            put("finished", if (record.finished) 1 else 0)
+            put("dismissed", if (record.dismissed) 1 else 0)
+            put("updated_at", record.updatedAt)
+        }
+        db.insertWithOnConflict("podcast_progress", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+        _inProgressEpisodesFlow.value = queryInProgressEpisodesSync()
+    }
+
+    suspend fun markEpisodeFinished(episodeId: String) = withContext(Dispatchers.IO) {
+        val existing = getEpisodeProgressSync(episodeId) ?: return@withContext
+        upsertEpisodeProgressSync(
+            existing.copy(
+                positionMs = 0L,
+                finished = true,
+                dismissed = false,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun dismissEpisodeFromContinueListening(episodeId: String) = withContext(Dispatchers.IO) {
+        val existing = getEpisodeProgressSync(episodeId) ?: return@withContext
+        upsertEpisodeProgressSync(existing.copy(dismissed = true))
+    }
+
+    fun queryFollowedPodcastsSync(): List<com.uta.wave.data.innertube.PodcastShowItem> {
+        val list = mutableListOf<com.uta.wave.data.innertube.PodcastShowItem>()
+        val db = readableDatabase
+        try {
+            db.rawQuery(
+                "SELECT show_id, title, author, artwork_url FROM followed_podcasts ORDER BY followed_at DESC",
+                null
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    list.add(
+                        com.uta.wave.data.innertube.PodcastShowItem(
+                            id = cursor.getString(0),
+                            title = cursor.getString(1),
+                            author = cursor.getString(2),
+                            artworkUrl = cursor.getString(3)
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return list
+    }
+
+    suspend fun followPodcast(show: com.uta.wave.data.innertube.PodcastShowItem) = withContext(Dispatchers.IO) {
+        val normalizedId = com.uta.wave.data.podcast.PodcastEpisodePolicy.normalizeShowBrowseId(show.id)
+        val db = writableDatabase
+        val values = ContentValues().apply {
+            put("show_id", normalizedId)
+            put("title", show.title)
+            put("author", show.author)
+            put("artwork_url", show.artworkUrl)
+            put("followed_at", System.currentTimeMillis())
+        }
+        db.insertWithOnConflict("followed_podcasts", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+        _followedPodcastsFlow.value = queryFollowedPodcastsSync()
+    }
+
+    suspend fun unfollowPodcast(showId: String) = withContext(Dispatchers.IO) {
+        val normalizedId = com.uta.wave.data.podcast.PodcastEpisodePolicy.normalizeShowBrowseId(showId)
+        writableDatabase.delete(
+            "followed_podcasts",
+            "show_id = ? OR show_id = ?",
+            arrayOf(showId, normalizedId)
+        )
+        _followedPodcastsFlow.value = queryFollowedPodcastsSync()
+    }
+
+    fun getFavoritesSync(): List<TrackItem> = queryFavoritesSync()
+
+    fun getHistorySync(): List<TrackItem> = queryHistorySync()
+
+    fun queryTasteStatsSync(
+        skipCounts: Map<String, Int> = emptyMap(),
+        favorites: List<TrackItem> = queryFavoritesSync()
+    ): List<com.uta.wave.data.taste.TasteTrackStat> {
+        val favIds = favorites.map { it.id }.toSet()
+        val durationByTrack = HashMap<String, Long>()
+        val db = readableDatabase
+        try {
+            db.rawQuery(
+                "SELECT track_id, COALESCE(SUM(duration_seconds), 0) FROM listening_logs GROUP BY track_id",
+                null
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    durationByTrack[cursor.getString(0)] = cursor.getLong(1).coerceAtLeast(0L)
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        val stats = mutableListOf<com.uta.wave.data.taste.TasteTrackStat>()
+        val seenIds = HashSet<String>()
+        val sql = """
+            SELECT t.id, t.video_id, t.title, t.artist, t.album, t.artwork_url, t.duration_seconds, t.is_synced_lyrics,
+                   h.play_count, h.last_played_at
+            FROM tracks t
+            INNER JOIN history h ON t.id = h.track_id
+            ORDER BY h.last_played_at DESC
+            LIMIT 200
+        """.trimIndent()
+        try {
+            db.rawQuery(sql, null).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val track = TrackItem(
+                        id = cursor.getString(0),
+                        videoId = cursor.getString(1),
+                        title = cursor.getString(2),
+                        artist = cursor.getString(3),
+                        album = cursor.getString(4),
+                        artworkUrl = cursor.getString(5),
+                        durationSeconds = cursor.getInt(6),
+                        isSynced = cursor.getInt(7) == 1
+                    )
+                    seenIds.add(track.id)
+                    val playCount = cursor.getInt(8).coerceAtLeast(0)
+                    val lastPlayed = cursor.getLong(9).coerceAtLeast(0L)
+                    val loggedSec = durationByTrack[track.id] ?: (playCount.toLong() * track.durationSeconds.coerceAtLeast(90))
+                    stats.add(
+                        com.uta.wave.data.taste.TasteTrackStat(
+                            track = track,
+                            playCount = playCount,
+                            lastPlayedAtMs = lastPlayed,
+                            totalPlaySeconds = loggedSec,
+                            skipCount = skipCounts[track.id] ?: skipCounts[track.videoId] ?: 0,
+                            isLiked = track.id in favIds
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        for (fav in favorites) {
+            if (seenIds.add(fav.id)) {
+                stats.add(
+                    com.uta.wave.data.taste.TasteTrackStat(
+                        track = fav,
+                        playCount = 0,
+                        lastPlayedAtMs = 0L,
+                        totalPlaySeconds = durationByTrack[fav.id] ?: 0L,
+                        skipCount = skipCounts[fav.id] ?: skipCounts[fav.videoId] ?: 0,
+                        isLiked = true
+                    )
+                )
+            }
+        }
+        return stats
+    }
+
+    suspend fun replaceLocalPlaylistTracks(
+        playlistId: String,
+        name: String,
+        description: String,
+        tracks: List<TrackItem>
+    ) = withContext(Dispatchers.IO) {
+        val db = writableDatabase
+        val now = System.currentTimeMillis()
+        db.beginTransaction()
+        try {
+            val pValues = ContentValues().apply {
+                put("id", playlistId)
+                put("name", name.trim())
+                put("description", description.trim())
+                put("created_at", now)
+                put("updated_at", now)
+            }
+            db.insertWithOnConflict("playlists", null, pValues, SQLiteDatabase.CONFLICT_REPLACE)
+            db.delete("playlist_tracks", "playlist_id = ?", arrayOf(playlistId))
+            tracks.forEachIndexed { idx, track ->
+                val tValues = ContentValues().apply {
+                    put("id", track.id)
+                    put("video_id", track.videoId)
+                    put("title", track.title)
+                    put("artist", track.artist)
+                    put("album", track.album)
+                    put("artwork_url", track.artworkUrl)
+                    put("duration_seconds", track.durationSeconds)
+                    put("is_synced_lyrics", if (track.isSynced) 1 else 0)
+                    put("cached_at", now)
+                }
+                db.insertWithOnConflict("tracks", null, tValues, SQLiteDatabase.CONFLICT_REPLACE)
+
+                val ptValues = ContentValues().apply {
+                    put("playlist_id", playlistId)
+                    put("track_id", track.id)
+                    put("position", idx)
+                    put("added_at", now)
+                }
+                db.insertWithOnConflict("playlist_tracks", null, ptValues, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        _playlistsFlow.value = queryPlaylistsSync()
     }
 
     private fun queryFavoritesSync(): List<TrackItem> {
@@ -1921,12 +2215,82 @@ class LocalDatabase private constructor(context: Context) :
             mostPlayedAlbumTracks = topAlbum?.value?.size ?: 0
         }
 
-        // 7. Top Styles & Vibe
-        val topStyles = listOf(
-            Pair("Bollywood & Melodic", 40),
-            Pair("Romantic & Lo-Fi", 28),
-            Pair("Pop & Energetic", 20),
-            Pair("Acoustic & Folk", 12)
+        // 7. Top Styles & Vibe (Derived from actual listening logs & beat tempo telemetry)
+        val currentEventSamples = mutableListOf<com.uta.wave.data.wrapped.ListeningEventSample>()
+        try {
+            val logsSql = """
+                SELECT t.id, t.video_id, t.title, t.artist, t.album, t.artwork_url, t.duration_seconds,
+                       t.is_synced_lyrics, l.timestamp, l.duration_seconds, b.bpm
+                FROM listening_logs l
+                INNER JOIN tracks t ON l.track_id = t.id
+                LEFT JOIN beat_analysis b ON t.id = b.track_id
+                WHERE l.timestamp >= ?
+                ORDER BY l.timestamp DESC
+                LIMIT 2000
+            """.trimIndent()
+            db.rawQuery(logsSql, arrayOf(slotStartMs.toString())).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val tr = TrackItem(
+                        id = cursor.getString(0),
+                        videoId = cursor.getString(1),
+                        title = cursor.getString(2),
+                        artist = cursor.getString(3),
+                        album = cursor.getString(4),
+                        artworkUrl = cursor.getString(5),
+                        durationSeconds = cursor.getInt(6),
+                        isSynced = cursor.getInt(7) == 1
+                    )
+                    val ts = cursor.getLong(8)
+                    val sec = cursor.getInt(9)
+                    val bpm = if (cursor.isNull(10)) null else cursor.getFloat(10)
+                    currentEventSamples.add(com.uta.wave.data.wrapped.ListeningEventSample(tr, ts, sec, bpm))
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        if (currentEventSamples.isEmpty() && historyTracks.isNotEmpty()) {
+            historyTracks.forEach { t ->
+                currentEventSamples.add(
+                    com.uta.wave.data.wrapped.ListeningEventSample(
+                        track = t,
+                        timestampMs = now,
+                        durationSeconds = t.durationSeconds.coerceAtLeast(150)
+                    )
+                )
+            }
+        }
+
+        val windowLenMs = (now - slotStartMs).coerceAtLeast(86_400_000L)
+        val prevStartMs = (slotStartMs - windowLenMs).coerceAtLeast(0L)
+        val prevEventSamples = mutableListOf<com.uta.wave.data.wrapped.ListeningEventSample>()
+        if (slotStartMs > 0L) {
+            try {
+                db.rawQuery(
+                    "SELECT track_id, timestamp, duration_seconds FROM listening_logs WHERE timestamp >= ? AND timestamp < ? LIMIT 2000",
+                    arrayOf(prevStartMs.toString(), slotStartMs.toString())
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val tid = cursor.getString(0)
+                        val placeholder = TrackItem(id = tid, videoId = tid, title = "", artist = "", artworkUrl = "")
+                        prevEventSamples.add(
+                            com.uta.wave.data.wrapped.ListeningEventSample(
+                                track = placeholder,
+                                timestampMs = cursor.getLong(1),
+                                durationSeconds = cursor.getInt(2)
+                            )
+                        )
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        val topStyles = com.uta.wave.data.wrapped.WrappedAnalyticsEngine.inferGenreBuckets(currentEventSamples)
+        val dominantStyle = topStyles.firstOrNull()?.first ?: "Start listening to reveal"
+        val styleGrowth = com.uta.wave.data.wrapped.WrappedAnalyticsEngine.computeStyleGrowthPercent(
+            currentEvents = currentEventSamples,
+            previousEvents = prevEventSamples
         )
 
         return ListeningSummaryStats(
@@ -1946,8 +2310,89 @@ class LocalDatabase private constructor(context: Context) :
             topArtists = topArtists,
             topStyles = topStyles,
             totalTracksPlayed = topSongs.sumOf { it.second }.coerceAtLeast(historyTracks.size),
-            dominantStyle = "Romantic & Melodic",
-            stylePercentageGrowth = 42
+            dominantStyle = dominantStyle,
+            stylePercentageGrowth = styleGrowth
+        )
+    }
+
+    fun queryWrappedReportSync(
+        range: com.uta.wave.data.wrapped.WrappedTimeRange,
+        skipCounts: Map<String, Int> = emptyMap()
+    ): com.uta.wave.data.wrapped.WrappedReport {
+        val cal = java.util.Calendar.getInstance()
+        val yearInt = cal.get(java.util.Calendar.YEAR)
+        val minTs = when (range) {
+            com.uta.wave.data.wrapped.WrappedTimeRange.LAST_30_DAYS -> System.currentTimeMillis() - 30L * 86_400_000L
+            com.uta.wave.data.wrapped.WrappedTimeRange.THIS_YEAR -> {
+                cal.set(java.util.Calendar.MONTH, java.util.Calendar.JANUARY)
+                cal.set(java.util.Calendar.DAY_OF_MONTH, 1)
+                cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+                cal.set(java.util.Calendar.MINUTE, 0)
+                cal.set(java.util.Calendar.SECOND, 0)
+                cal.timeInMillis
+            }
+            com.uta.wave.data.wrapped.WrappedTimeRange.ALL_TIME -> 0L
+        }
+        val yearLabel = when (range) {
+            com.uta.wave.data.wrapped.WrappedTimeRange.LAST_30_DAYS -> "30 Days"
+            com.uta.wave.data.wrapped.WrappedTimeRange.THIS_YEAR -> yearInt.toString()
+            com.uta.wave.data.wrapped.WrappedTimeRange.ALL_TIME -> "All Time"
+        }
+
+        val samples = mutableListOf<com.uta.wave.data.wrapped.ListeningEventSample>()
+        val db = readableDatabase
+        try {
+            val sql = """
+                SELECT t.id, t.video_id, t.title, t.artist, t.album, t.artwork_url, t.duration_seconds,
+                       t.is_synced_lyrics, l.timestamp, l.duration_seconds, b.bpm
+                FROM listening_logs l
+                INNER JOIN tracks t ON l.track_id = t.id
+                LEFT JOIN beat_analysis b ON t.id = b.track_id
+                WHERE l.timestamp >= ?
+                ORDER BY l.timestamp ASC
+            """.trimIndent()
+            db.rawQuery(sql, arrayOf(minTs.toString())).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val tr = TrackItem(
+                        id = cursor.getString(0),
+                        videoId = cursor.getString(1),
+                        title = cursor.getString(2),
+                        artist = cursor.getString(3),
+                        album = cursor.getString(4),
+                        artworkUrl = cursor.getString(5),
+                        durationSeconds = cursor.getInt(6),
+                        isSynced = cursor.getInt(7) == 1
+                    )
+                    samples.add(
+                        com.uta.wave.data.wrapped.ListeningEventSample(
+                            track = tr,
+                            timestampMs = cursor.getLong(8),
+                            durationSeconds = cursor.getInt(9),
+                            bpm = if (cursor.isNull(10)) null else cursor.getFloat(10)
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        var podcastMs = 0L
+        try {
+            db.rawQuery(
+                "SELECT COALESCE(SUM(CASE WHEN finished = 1 THEN duration_ms ELSE position_ms END), 0) FROM podcast_progress WHERE updated_at >= ?",
+                arrayOf(minTs.toString())
+            ).use { cursor ->
+                if (cursor.moveToFirst()) podcastMs = cursor.getLong(0).coerceAtLeast(0L)
+            }
+        } catch (_: Exception) {
+        }
+
+        return com.uta.wave.data.wrapped.WrappedAnalyticsEngine.buildWrappedReport(
+            range = range,
+            yearLabel = yearLabel,
+            events = samples,
+            skipCounts = skipCounts,
+            podcastMinutes = podcastMs / 60_000L
         )
     }
 
@@ -1963,6 +2408,44 @@ class LocalDatabase private constructor(context: Context) :
             topArtists = stats.topArtists.map { Pair(it.first, it.second) },
             topStyles = stats.topStyles
         )
+    }
+
+    fun getCachedLyricsTranslation(cacheKey: String): List<String>? {
+        return try {
+            readableDatabase.rawQuery(
+                "SELECT translated_lines_json FROM lyrics_translations WHERE cache_key = ? LIMIT 1",
+                arrayOf(cacheKey)
+            ).use { cursor ->
+                if (!cursor.moveToFirst()) return null
+                val rawJson = cursor.getString(0) ?: return null
+                val arr = JSONArray(rawJson)
+                buildList {
+                    for (i in 0 until arr.length()) add(arr.optString(i, ""))
+                }
+            }
+        } catch (e: Exception) {
+            AppLogger.w("getCachedLyricsTranslation failed: ${e.message}")
+            null
+        }
+    }
+
+    fun saveLyricsTranslation(cacheKey: String, targetLanguage: String, translations: List<String>) {
+        try {
+            val values = ContentValues().apply {
+                put("cache_key", cacheKey)
+                put("translated_lines_json", JSONArray(translations).toString())
+                put("target_language", targetLanguage)
+                put("updated_at", System.currentTimeMillis())
+            }
+            writableDatabase.insertWithOnConflict(
+                "lyrics_translations",
+                null,
+                values,
+                SQLiteDatabase.CONFLICT_REPLACE
+            )
+        } catch (e: Exception) {
+            AppLogger.w("saveLyricsTranslation failed: ${e.message}")
+        }
     }
 }
 
@@ -2012,4 +2495,28 @@ data class ListeningSummaryStats(
     val totalTracksPlayed: Int,
     val dominantStyle: String,
     val stylePercentageGrowth: Int
+)
+
+data class SongCustomEdit(
+    val trackId: String,
+    val videoId: String? = null,
+    val customLrc: String? = null,
+    val lyricsOffsetMs: Long = 0L,
+    val customTitle: String? = null,
+    val customArtist: String? = null,
+    val customAlbum: String? = null,
+    val customArtworkUri: String? = null,
+    val updatedAt: Long = 0L
+)
+
+data class BeatAnalysisRecord(
+    val trackId: String,
+    val bpm: Float,
+    val firstBeatOffsetMs: Long,
+    val confidence: Float,
+    val mixInPointMs: Long? = null,
+    val mixOutPointMs: Long? = null,
+    val keyPitchClass: Int? = null,
+    val keyIsMinor: Boolean? = null,
+    val analyzedAt: Long = System.currentTimeMillis()
 )

@@ -25,8 +25,10 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ClearAll
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.GraphicEq
@@ -38,8 +40,12 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SpatialAudio
 import androidx.compose.material.icons.filled.Speaker
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +54,11 @@ import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,7 +68,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.uta.wave.data.downloads.AudioExportService
 import com.uta.wave.data.innertube.TrackItem
+import com.uta.wave.data.preferences.UserPreferences
+import com.uta.wave.ui.components.SongDnaBottomSheet
 import com.uta.wave.ui.theme.CardBorder
 import com.uta.wave.ui.theme.TextMuted
 import com.uta.wave.ui.theme.TextPrimary
@@ -84,14 +98,22 @@ fun PlayerMoreOptionsSheet(
     onRadio: (() -> Unit)? = null,
     onAddToPlaylist: () -> Unit,
     onOpenEqualizer: (() -> Unit)? = null,
+    onOpenAudioLab: (() -> Unit)? = null,
+    onOpenTempoPitch: (() -> Unit)? = null,
     onOpenAudioDevices: (() -> Unit)? = null,
     onOpenDiagnostics: (() -> Unit)? = null,
+    onEditSong: (() -> Unit)? = null,
+    onSwitchTrackVersion: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 ) {
     val context = LocalContext.current
+    val settings by remember { UserPreferences.getInstance(context) }.settingsFlow.collectAsState()
+    val isLocal = track.videoId.startsWith("content://") || track.videoId.startsWith("file://") || track.id.startsWith("local")
+    var showSongDna by remember(track.id) { mutableStateOf(false) }
 
-    ModalBottomSheet(
+    if (!showSongDna) {
+        ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = Color(0xFF140F18),
@@ -202,10 +224,13 @@ fun PlayerMoreOptionsSheet(
                 OptionDivider()
 
                 // 4. Cast to...
+                val castDeviceLabel = remember(context) {
+                    com.uta.wave.player.PlaybackManager.getInstance(context).state
+                }.collectAsState().value.castDeviceName
                 OptionRow(
-                    icon = Icons.Default.Cast,
-                    title = "Cast to...",
-                    subtitle = null,
+                    icon = if (!castDeviceLabel.isNullOrBlank()) Icons.Default.CastConnected else Icons.Default.Cast,
+                    title = if (!castDeviceLabel.isNullOrBlank()) "Casting · $castDeviceLabel" else "Cast to...",
+                    subtitle = if (!castDeviceLabel.isNullOrBlank()) "Tap to manage receiver or disconnect" else null,
                     onClick = {
                         onDismiss()
                         onCast()
@@ -264,6 +289,21 @@ fun PlayerMoreOptionsSheet(
                     }
                 )
 
+                if (settings.enableExportAsMp3 && !isLocal) {
+                    OptionDivider()
+
+                    OptionRow(
+                        icon = Icons.Default.SaveAlt,
+                        title = "Export audio (M4A)",
+                        subtitle = "Save tagged audio file to device storage",
+                        onClick = {
+                            onDismiss()
+                            AudioExportService.startExport(context, track)
+                            Toast.makeText(context, "Exporting ${track.title}...", Toast.LENGTH_SHORT).show()
+                        }
+                    )
+                }
+
                 OptionDivider()
 
                 // 9. Set as Ringtone
@@ -290,6 +330,46 @@ fun PlayerMoreOptionsSheet(
                     }
                 )
 
+                if (onSwitchTrackVersion != null && !isLocal) {
+                    OptionDivider()
+
+                    OptionRow(
+                        icon = Icons.Default.SwapHoriz,
+                        title = if (track.isVideoSong) "Switch to Studio Audio" else "Switch to Music Video",
+                        subtitle = "Beat-aligned waveform switch (keeps playback sync)",
+                        onClick = {
+                            onDismiss()
+                            onSwitchTrackVersion()
+                        }
+                    )
+                }
+
+                if (onEditSong != null) {
+                    OptionDivider()
+
+                    OptionRow(
+                        icon = Icons.Default.Edit,
+                        title = "Edit Song & Lyrics",
+                        subtitle = "Custom title, cover, .lrc lyrics & timing offset",
+                        onClick = {
+                            onDismiss()
+                            onEditSong()
+                        }
+                    )
+                }
+
+                OptionDivider()
+
+                // 10b. Song DNA & Credits
+                OptionRow(
+                    icon = Icons.Default.GraphicEq,
+                    title = "Song DNA & Credits",
+                    subtitle = "Credits, BPM & key, reception & artist story",
+                    onClick = {
+                        showSongDna = true
+                    }
+                )
+
                 OptionDivider()
 
                 // 11. Details
@@ -309,20 +389,59 @@ fun PlayerMoreOptionsSheet(
                 OptionRow(
                     icon = Icons.Default.GraphicEq,
                     title = "Equalizer",
-                    subtitle = "Acoustic DSP presets & 10-band controls",
+                    subtitle = "20-band Parametric, AutoEQ & presets",
                     onClick = {
                         onDismiss()
                         onOpenEqualizer?.invoke()
                     }
                 )
 
+                if (onOpenAudioLab != null) {
+                    OptionDivider()
+
+                    OptionRow(
+                        icon = Icons.Default.SpatialAudio,
+                        title = "Audio Lab & Spatial DSP",
+                        subtitle = "Crossfeed, 8D Orbit, Widener & Reverb",
+                        onClick = {
+                            onDismiss()
+                            onOpenAudioLab()
+                        }
+                    )
+                }
+
+                if (onOpenTempoPitch != null) {
+                    OptionDivider()
+
+                    OptionRow(
+                        icon = Icons.Default.Speed,
+                        title = "Tempo & Pitch",
+                        subtitle = "Playback speed (0.25x–2.0x) & pitch transpose",
+                        onClick = {
+                            onDismiss()
+                            onOpenTempoPitch()
+                        }
+                    )
+                }
+
                 OptionDivider()
 
-                // 13. Audio Output Devices
+                // 13. Audio Output Devices & Google Cast
+                val castPlayerState = remember(context) {
+                    com.uta.wave.player.PlaybackManager.getInstance(context).state
+                }.collectAsState()
                 OptionRow(
-                    icon = Icons.Default.Speaker,
-                    title = "Audio Output Devices",
-                    subtitle = "Route between Bluetooth, headphones & speaker",
+                    icon = if (castPlayerState.value.isCasting) {
+                        Icons.Default.CastConnected
+                    } else {
+                        Icons.Default.Speaker
+                    },
+                    title = "Audio Output & Cast",
+                    subtitle = if (castPlayerState.value.isCasting) {
+                        "Casting to ${castPlayerState.value.castDeviceName ?: "Cast Receiver"}"
+                    } else {
+                        "Cast receivers, Bluetooth, headphones & speaker"
+                    },
                     onClick = {
                         onDismiss()
                         onOpenAudioDevices?.invoke()
@@ -345,6 +464,27 @@ fun PlayerMoreOptionsSheet(
 
             Spacer(modifier = Modifier.height(24.dp))
         }
+    }
+    }
+
+    if (showSongDna) {
+        SongDnaBottomSheet(
+            track = track,
+            onOpenArtist = { artist ->
+                showSongDna = false
+                onDismiss()
+                onViewArtist(artist)
+            },
+            onOpenAlbum = { album ->
+                showSongDna = false
+                onDismiss()
+                onViewAlbum(album)
+            },
+            onDismiss = {
+                showSongDna = false
+                onDismiss()
+            }
+        )
     }
 }
 

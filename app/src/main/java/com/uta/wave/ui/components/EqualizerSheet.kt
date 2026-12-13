@@ -1,5 +1,9 @@
 package com.uta.wave.ui.components
 
+import android.provider.OpenableColumns
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
@@ -27,17 +31,25 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SpatialAudio
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -48,7 +60,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,12 +73,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.uta.wave.player.EqualizerPreset
 import com.uta.wave.player.WaveEqualizer
+import com.uta.wave.player.dsp.EqFilterType
+import com.uta.wave.player.dsp.ParametricEqBand
+import com.uta.wave.player.dsp.ParametricEqParser
+import com.uta.wave.player.dsp.ParametricEqProfile
+import java.util.Locale
+import kotlin.math.ln
+import kotlin.math.pow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.uta.wave.ui.theme.CardBorder
 import com.uta.wave.ui.theme.ElectricViolet
 import com.uta.wave.ui.theme.ObsidianBackground
@@ -83,6 +109,8 @@ fun EqualizerSheet(
 ) {
     val eqState by WaveEqualizer.state.collectAsState()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var showAutoEqSheet by remember { mutableStateOf(false) }
+    var showAudioLabSheet by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -169,9 +197,96 @@ fun EqualizerSheet(
             ) {
                 EqualizerCurveCanvas(
                     bandGains = eqState.bandGains,
+                    parametricProfile = if (eqState.mode == 2) eqState.parametricProfile else null,
                     isEnabled = eqState.isEnabled,
                     accentColor = ElectricViolet,
                     modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // AutoEQ Headphone Calibration Banner Button
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ElectricViolet.copy(alpha = 0.14f))
+                    .border(1.dp, ElectricViolet.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                    .clickable { showAutoEqSheet = true }
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Headphones,
+                    contentDescription = null,
+                    tint = ElectricViolet,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "AutoEQ Headphone Database",
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = if (eqState.mode == 2 && eqState.parametricProfile.id.startsWith("autoeq")) {
+                            "Active: ${eqState.parametricProfile.name}"
+                        } else {
+                            "Search 5,000+ calibrated headphones & IEM targets"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = "Browse",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = ElectricViolet
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Quick launch to Audio Lab (Crossfeed / 8D / Widener / Reverb)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White.copy(alpha = 0.05f))
+                    .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
+                    .clickable { showAudioLabSheet = true }
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.SpatialAudio,
+                    contentDescription = null,
+                    tint = ElectricViolet,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Audio Lab & Spatial DSP",
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "Crossfeed, Mid-Side Widener, 8D Orbit & Studio Reverb",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = "Open",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = ElectricViolet
                 )
             }
 
@@ -220,7 +335,7 @@ fun EqualizerSheet(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // Mode Selector: Simple (3-Band) vs Advanced (10-Band)
+            // Mode Selector: Simple (3-Band) vs 10-Band vs 20-Band Parametric
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -230,54 +345,38 @@ fun EqualizerSheet(
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 val mode = eqState.mode
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (mode == 0) ElectricViolet else Color.Transparent)
-                        .clickable { WaveEqualizer.setMode(0) }
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Simple (Bass / Mid / Treble)",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = if (mode == 0) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 11.sp
-                        ),
-                        color = if (mode == 0) ObsidianBackground else TextSecondary
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (mode == 1) ElectricViolet else Color.Transparent)
-                        .clickable { WaveEqualizer.setMode(1) }
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Advanced (10-Band Parametric)",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = if (mode == 1) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 11.sp
-                        ),
-                        color = if (mode == 1) ObsidianBackground else TextSecondary
-                    )
+                listOf(0 to "Simple", 1 to "10-Band", 2 to "Parametric").forEach { (tabIdx, label) ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (mode == tabIdx) ElectricViolet else Color.Transparent)
+                            .clickable { WaveEqualizer.setMode(tabIdx) }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = if (mode == tabIdx) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 11.sp
+                            ),
+                            color = if (mode == tabIdx) ObsidianBackground else TextSecondary
+                        )
+                    }
                 }
             }
 
             Spacer(modifier = Modifier.height(18.dp))
 
             // Sliders Section
-            if (eqState.mode == 0) {
-                // SIMPLE 3-BAND CONTROLS
-                SimpleEqControls(bandGains = eqState.bandGains, isEnabled = eqState.isEnabled)
-            } else {
-                // ADVANCED 10-BAND PARAMETRIC CONTROLS
-                Advanced10BandControls(bandGains = eqState.bandGains, isEnabled = eqState.isEnabled)
+            when (eqState.mode) {
+                0 -> SimpleEqControls(bandGains = eqState.bandGains, isEnabled = eqState.isEnabled)
+                1 -> Advanced10BandControls(bandGains = eqState.bandGains, isEnabled = eqState.isEnabled)
+                else -> ParametricEqControls(
+                    profile = eqState.parametricProfile,
+                    isEnabled = eqState.isEnabled
+                )
             }
 
             Spacer(modifier = Modifier.height(20.dp))
@@ -356,7 +455,13 @@ fun EqualizerSheet(
 
             // Reset Button
             Button(
-                onClick = { WaveEqualizer.setPreset("FLAT") },
+                onClick = {
+                    if (eqState.mode == 2) {
+                        WaveEqualizer.resetParametricToDefault()
+                    } else {
+                        WaveEqualizer.setPreset("FLAT")
+                    }
+                },
                 colors = ButtonDefaults.buttonColors(containerColor = SurfaceElevated),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
@@ -379,6 +484,19 @@ fun EqualizerSheet(
 
             Spacer(modifier = Modifier.height(20.dp))
         }
+    }
+
+    if (showAutoEqSheet) {
+        AutoEqBottomSheet(
+            onDismiss = { showAutoEqSheet = false }
+        )
+    }
+
+    if (showAudioLabSheet) {
+        AudioLabSheet(
+            onDismiss = { showAudioLabSheet = false },
+            onOpenEqualizer = { showAudioLabSheet = false }
+        )
     }
 }
 
@@ -523,8 +641,311 @@ private fun Advanced10BandControls(
 }
 
 @Composable
+private fun ParametricEqControls(
+    profile: ParametricEqProfile,
+    isEnabled: Boolean
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    val apoImporter = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val (fileName, content) = withContext(Dispatchers.IO) {
+                    var name = "Imported APO"
+                    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { cursor ->
+                            if (cursor.moveToFirst()) {
+                                cursor.getString(0)?.takeIf { it.isNotBlank() }?.let {
+                                    name = it.substringBeforeLast('.')
+                                }
+                            }
+                        }
+                    val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use {
+                        it.readText()
+                    }
+                    name to text
+                }
+                if (!content.isNullOrBlank() && WaveEqualizer.importApoProfile(content, fileName)) {
+                    Toast.makeText(context, "Loaded APO profile: $fileName", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "Could not parse Equalizer APO .txt file", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Header Bar + Preamp + APO Import
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(SurfaceElevated)
+                .border(1.dp, CardBorder, RoundedCornerShape(16.dp))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = profile.name,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${profile.bands.size}/${ParametricEqProfile.MAX_BANDS} biquad bands · Media3 PCM DSP",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(
+                        onClick = { apoImporter.launch(arrayOf("text/*", "application/octet-stream", "*/*")) },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.FileOpen,
+                            contentDescription = null,
+                            tint = ElectricViolet,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Import .txt", fontSize = 11.sp, color = TextPrimary)
+                    }
+                    if (profile.bands.size < ParametricEqProfile.MAX_BANDS) {
+                        OutlinedButton(
+                            onClick = { WaveEqualizer.addParametricBand() },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = null,
+                                tint = ElectricViolet,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text("Band", fontSize = 11.sp, color = TextPrimary)
+                        }
+                    }
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Preamp",
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = TextPrimary
+                )
+                Text(
+                    text = String.format(Locale.US, "%+.1f dB", profile.preamp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = ElectricViolet
+                )
+            }
+            Slider(
+                value = profile.preamp.toFloat().coerceIn(-15f, 15f),
+                onValueChange = { WaveEqualizer.setParametricPreamp(it.toDouble()) },
+                valueRange = -15f..15f,
+                enabled = isEnabled,
+                colors = SliderDefaults.colors(
+                    thumbColor = ElectricViolet,
+                    activeTrackColor = ElectricViolet,
+                    inactiveTrackColor = ObsidianBackground
+                )
+            )
+        }
+
+        // Individual Parametric Bands (up to 20)
+        profile.bands.forEachIndexed { index, band ->
+            ParametricBandCard(
+                index = index,
+                band = band,
+                canRemove = profile.bands.size > 1,
+                isEnabled = isEnabled,
+                onUpdate = { updated -> WaveEqualizer.updateParametricBand(index, updated) },
+                onRemove = { WaveEqualizer.removeParametricBand(index) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ParametricBandCard(
+    index: Int,
+    band: ParametricEqBand,
+    canRemove: Boolean,
+    isEnabled: Boolean,
+    onUpdate: (ParametricEqBand) -> Unit,
+    onRemove: () -> Unit
+) {
+    // Log-scale slider position t in 0..1 <-> 20 Hz .. 20000 Hz
+    val freqNorm = remember(band.frequency) {
+        (ln(band.frequency.coerceIn(20.0, 20_000.0) / 20.0) / ln(1000.0)).toFloat().coerceIn(0f, 1f)
+    }
+    val freqLabel = if (band.frequency >= 1000.0) {
+        String.format(Locale.US, "%.2f kHz", band.frequency / 1000.0)
+    } else {
+        "${band.frequency.toInt()} Hz"
+    }
+    val hasGainControl = band.filterType != EqFilterType.LPQ && band.filterType != EqFilterType.HPQ
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(SurfaceElevated)
+            .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = "Band ${index + 1}",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = if (band.enabled && isEnabled) TextPrimary else TextMuted
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                EqFilterType.entries.forEach { type ->
+                    val selected = band.filterType == type
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onUpdate(band.copy(filterType = type)) },
+                        enabled = isEnabled,
+                        label = { Text(type.shortName, fontSize = 10.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = ElectricViolet.copy(alpha = 0.25f),
+                            selectedLabelColor = TextPrimary,
+                            labelColor = TextMuted
+                        ),
+                        modifier = Modifier.height(26.dp)
+                    )
+                }
+            }
+            Switch(
+                checked = band.enabled,
+                onCheckedChange = { onUpdate(band.copy(enabled = it)) },
+                enabled = isEnabled,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = ObsidianBackground,
+                    checkedTrackColor = ElectricViolet
+                )
+            )
+            if (canRemove) {
+                IconButton(
+                    onClick = onRemove,
+                    enabled = isEnabled,
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DeleteOutline,
+                        contentDescription = "Delete band",
+                        tint = Color(0xFFEF5350),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+
+        // Frequency (20Hz - 20kHz log)
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text("Freq", color = TextSecondary, fontSize = 11.sp, modifier = Modifier.width(36.dp))
+            Slider(
+                value = freqNorm,
+                onValueChange = { t ->
+                    val newFreq = 20.0 * 1000.0.pow(t.toDouble())
+                    onUpdate(band.copy(frequency = newFreq))
+                },
+                enabled = isEnabled && band.enabled,
+                colors = SliderDefaults.colors(thumbColor = ElectricViolet, activeTrackColor = ElectricViolet),
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = freqLabel,
+                color = ElectricViolet,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.End,
+                modifier = Modifier.width(64.dp)
+            )
+        }
+
+        // Gain (-15..+15 dB)
+        if (hasGainControl) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text("Gain", color = TextSecondary, fontSize = 11.sp, modifier = Modifier.width(36.dp))
+                Slider(
+                    value = band.gain.toFloat().coerceIn(-15f, 15f),
+                    onValueChange = { onUpdate(band.copy(gain = it.toDouble())) },
+                    valueRange = -15f..15f,
+                    enabled = isEnabled && band.enabled,
+                    colors = SliderDefaults.colors(thumbColor = ElectricViolet, activeTrackColor = ElectricViolet),
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = String.format(Locale.US, "%+.1f dB", band.gain),
+                    color = ElectricViolet,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.width(64.dp)
+                )
+            }
+        }
+
+        // Q Factor (0.20 .. 10.0)
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text("Q", color = TextSecondary, fontSize = 11.sp, modifier = Modifier.width(36.dp))
+            Slider(
+                value = band.q.toFloat().coerceIn(0.2f, 10f),
+                onValueChange = { onUpdate(band.copy(q = it.toDouble())) },
+                valueRange = 0.2f..10f,
+                enabled = isEnabled && band.enabled,
+                colors = SliderDefaults.colors(thumbColor = ElectricViolet, activeTrackColor = ElectricViolet),
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = String.format(Locale.US, "%.2f", band.q),
+                color = ElectricViolet,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.End,
+                modifier = Modifier.width(64.dp)
+            )
+        }
+    }
+}
+
+@Composable
 private fun EqualizerCurveCanvas(
     bandGains: List<Float>,
+    parametricProfile: ParametricEqProfile? = null,
     isEnabled: Boolean,
     accentColor: Color,
     modifier: Modifier = Modifier
@@ -557,15 +978,29 @@ private fun EqualizerCurveCanvas(
         )
 
         val points = mutableListOf<Offset>()
-        val count = bandGains.size.coerceAtLeast(1)
-
-        for (i in 0 until count) {
-            val x = (i.toFloat() / (count - 1).coerceAtLeast(1)) * w
-            val gain = if (isEnabled) bandGains[i].coerceIn(-12f, 12f) else 0f
-            // gain: -12dB -> +12dB maps to 0.9h -> 0.1h
-            val norm = (gain + 12f) / 24f // 0f .. 1f
-            val y = h * (0.9f - (norm * 0.8f))
-            points.add(Offset(x, y))
+        if (parametricProfile != null) {
+            val steps = 48
+            for (i in 0..steps) {
+                val t = i.toFloat() / steps
+                val freqHz = 20.0 * 1000.0.pow(t.toDouble())
+                val db = if (isEnabled) {
+                    ParametricEqParser.computeCurveDbAt(parametricProfile, freqHz).toFloat().coerceIn(-15f, 15f)
+                } else {
+                    0f
+                }
+                val norm = (db + 15f) / 30f
+                val y = h * (0.9f - (norm * 0.8f))
+                points.add(Offset(t * w, y))
+            }
+        } else {
+            val count = bandGains.size.coerceAtLeast(1)
+            for (i in 0 until count) {
+                val x = (i.toFloat() / (count - 1).coerceAtLeast(1)) * w
+                val gain = if (isEnabled) bandGains[i].coerceIn(-12f, 12f) else 0f
+                val norm = (gain + 12f) / 24f
+                val y = h * (0.9f - (norm * 0.8f))
+                points.add(Offset(x, y))
+            }
         }
 
         if (points.size >= 2) {
@@ -605,13 +1040,26 @@ private fun EqualizerCurveCanvas(
                 style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
             )
 
-            // Draw point dots
-            for (p in points) {
-                drawCircle(
-                    color = if (isEnabled) accentColor else Color.Gray,
-                    radius = 3.dp.toPx(),
-                    center = p
-                )
+            // Draw point dots (show handles cleanly in 10-band mode, keep curve silky in parametric mode)
+            if (parametricProfile == null) {
+                for (p in points) {
+                    drawCircle(
+                        color = if (isEnabled) accentColor else Color.Gray,
+                        radius = 3.dp.toPx(),
+                        center = p
+                    )
+                }
+            } else if (isEnabled) {
+                parametricProfile.bands.filter { it.enabled }.forEach { band ->
+                    val t = (ln(band.frequency.coerceIn(20.0, 20_000.0) / 20.0) / ln(1000.0)).toFloat().coerceIn(0f, 1f)
+                    val db = ParametricEqParser.computeCurveDbAt(parametricProfile, band.frequency).toFloat().coerceIn(-15f, 15f)
+                    val y = h * (0.9f - ((db + 15f) / 30f * 0.8f))
+                    drawCircle(
+                        color = Color.White,
+                        radius = 3.dp.toPx(),
+                        center = Offset(t * w, y)
+                    )
+                }
             }
         }
     }

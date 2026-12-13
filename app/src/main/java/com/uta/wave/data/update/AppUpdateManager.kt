@@ -30,6 +30,12 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.TimeUnit
 
+sealed class UpdateCheckResult {
+    data object UpToDate : UpdateCheckResult()
+    data class UpdateAvailable(val info: AppUpdateInfo) : UpdateCheckResult()
+    data class Failed(val reason: String) : UpdateCheckResult()
+}
+
 class AppUpdateManager private constructor(private val context: Context) {
 
     companion object {
@@ -52,6 +58,30 @@ class AppUpdateManager private constructor(private val context: Context) {
                 INSTANCE ?: AppUpdateManager(context.applicationContext).also { INSTANCE = it }
             }
         }
+
+        internal fun parseUpdateJson(bodyStr: String, currentCode: Int): AppUpdateInfo? {
+            if (bodyStr.isBlank()) return null
+            val json = JSONObject(bodyStr)
+            val remoteVersionCode = json.optInt("versionCode", 0)
+            val remoteVersionName = json.optString("versionName", "")
+            val title = json.optString("title", "New UTA-wave Update")
+            val changelog = json.optString("changelog", "Bug fixes and performance improvements.")
+            val downloadUrl = json.optString("downloadUrl", "")
+            val mandatory = json.optBoolean("mandatory", false)
+
+            if (remoteVersionCode <= currentCode || downloadUrl.isBlank()) {
+                return null
+            }
+
+            return AppUpdateInfo(
+                versionCode = remoteVersionCode,
+                versionName = remoteVersionName,
+                title = title,
+                changelog = changelog,
+                downloadUrl = downloadUrl,
+                isMandatory = mandatory
+            )
+        }
     }
 
     private val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -63,6 +93,19 @@ class AppUpdateManager private constructor(private val context: Context) {
 
     private val _availableUpdate = MutableStateFlow<AppUpdateInfo?>(null)
     val availableUpdate: StateFlow<AppUpdateInfo?> = _availableUpdate.asStateFlow()
+
+    private val _dialogRequested = MutableStateFlow(false)
+    val dialogRequested: StateFlow<Boolean> = _dialogRequested.asStateFlow()
+
+    fun requestDialog() {
+        if (_availableUpdate.value != null) {
+            _dialogRequested.value = true
+        }
+    }
+
+    fun clearDialogRequest() {
+        _dialogRequested.value = false
+    }
 
     init {
         createNotificationChannel()
@@ -118,6 +161,16 @@ class AppUpdateManager private constructor(private val context: Context) {
     }
 
     fun checkForUpdate(silent: Boolean = false, onResult: (AppUpdateInfo?) -> Unit = {}) {
+        checkForUpdateResult(silent = silent) { outcome ->
+            val update = (outcome as? UpdateCheckResult.UpdateAvailable)?.info
+            onResult(update)
+        }
+    }
+
+    fun checkForUpdateResult(
+        silent: Boolean = false,
+        onComplete: (UpdateCheckResult) -> Unit = {}
+    ) {
         scope.launch {
             try {
                 AppLogger.i("Checking for app update at: $VERSION_URL")
@@ -126,51 +179,40 @@ class AppUpdateManager private constructor(private val context: Context) {
                     .header("Cache-Control", "no-cache")
                     .build()
 
-                val response = httpClient.newCall(request).execute()
-                if (!response.isSuccessful) {
-                    AppLogger.w("Update check HTTP failed: ${response.code}")
-                    withContext(Dispatchers.Main) { onResult(null) }
-                    return@launch
-                }
-
-                val bodyStr = response.body?.string() ?: ""
-                val json = JSONObject(bodyStr)
-
-                val remoteVersionCode = json.optInt("versionCode", 0)
-                val remoteVersionName = json.optString("versionName", "")
-                val title = json.optString("title", "New UTA-wave Update")
-                val changelog = json.optString("changelog", "Bug fixes and performance improvements.")
-                val downloadUrl = json.optString("downloadUrl", "")
-                val mandatory = json.optBoolean("mandatory", false)
-
-                val currentCode = getCurrentVersionCode()
-                AppLogger.i("Version check: Current=$currentCode, Remote=$remoteVersionCode ($remoteVersionName)")
-
-                if (remoteVersionCode > currentCode && downloadUrl.isNotBlank()) {
-                    val updateInfo = AppUpdateInfo(
-                        versionCode = remoteVersionCode,
-                        versionName = remoteVersionName,
-                        title = title,
-                        changelog = changelog,
-                        downloadUrl = downloadUrl,
-                        isMandatory = mandatory
-                    )
-
-                    _availableUpdate.value = updateInfo
-
-                    val lastDismissed = prefs.getInt(KEY_LAST_DISMISSED_VERSION, 0)
-                    if (mandatory || lastDismissed < remoteVersionCode || !silent) {
-                        showUpdateNotification(updateInfo)
+                httpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        AppLogger.w("Update check HTTP failed: ${response.code}")
+                        withContext(Dispatchers.Main) {
+                            onComplete(UpdateCheckResult.Failed("HTTP ${response.code}"))
+                        }
+                        return@launch
                     }
 
-                    withContext(Dispatchers.Main) { onResult(updateInfo) }
-                } else {
-                    _availableUpdate.value = null
-                    withContext(Dispatchers.Main) { onResult(null) }
+                    val bodyStr = response.body?.string().orEmpty()
+                    val currentCode = getCurrentVersionCode()
+                    val parsedCandidate = parseUpdateJson(bodyStr, currentCode)
+                    if (parsedCandidate != null) {
+                        AppLogger.i("Version check: Current=$currentCode, Remote=${parsedCandidate.versionCode} (${parsedCandidate.versionName})")
+                        _availableUpdate.value = parsedCandidate
+                        val lastDismissed = prefs.getInt(KEY_LAST_DISMISSED_VERSION, 0)
+                        if (parsedCandidate.isMandatory || lastDismissed < parsedCandidate.versionCode || !silent) {
+                            showUpdateNotification(parsedCandidate)
+                        }
+                        withContext(Dispatchers.Main) {
+                            onComplete(UpdateCheckResult.UpdateAvailable(parsedCandidate))
+                        }
+                    } else {
+                        _availableUpdate.value = null
+                        withContext(Dispatchers.Main) {
+                            onComplete(UpdateCheckResult.UpToDate)
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 AppLogger.e("Update check error: ${e.message}", e)
-                withContext(Dispatchers.Main) { onResult(null) }
+                withContext(Dispatchers.Main) {
+                    onComplete(UpdateCheckResult.Failed(e.message ?: "Network error"))
+                }
             }
         }
     }
@@ -234,6 +276,7 @@ class AppUpdateManager private constructor(private val context: Context) {
 
     fun dismissUpdate(versionCode: Int) {
         prefs.edit().putInt(KEY_LAST_DISMISSED_VERSION, versionCode).apply()
+        _dialogRequested.value = false
         _availableUpdate.value = null
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.cancel(NOTIFICATION_ID)

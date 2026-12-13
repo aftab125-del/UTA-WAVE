@@ -25,7 +25,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,9 +55,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.uta.wave.data.innertube.LyricLine
+import com.uta.wave.data.innertube.LyricsResult
 import com.uta.wave.data.innertube.TrackItem
+import com.uta.wave.data.local.LocalDatabase
+import com.uta.wave.data.local.SongCustomEdit
+import com.uta.wave.data.lyrics.CustomLyricsHelper
 import com.uta.wave.data.lyrics.LyricsClient
+import com.uta.wave.data.lyrics.LyricsRomanizer
+import com.uta.wave.data.lyrics.LyricsTranslator
 import com.uta.wave.data.preferences.UserPreferences
+import com.uta.wave.ui.components.SongEditorDialog
+import com.uta.wave.ui.components.SongEditorTab
 import com.uta.wave.ui.components.swipeToChangeSong
 import com.uta.wave.ui.theme.ElectricViolet
 import com.uta.wave.ui.theme.TextMuted
@@ -79,25 +90,120 @@ fun LyricsSheet(
         onClose()
     }
 
+    val localDb = remember { LocalDatabase.getInstance(context) }
+    val customEditsVersion by localDb.customEditsVersionFlow.collectAsState()
     val lyricsClient = remember { LyricsClient() }
+    var fetchedResult by remember(track.id) { mutableStateOf<LyricsResult?>(null) }
+    var customEdit by remember(track.id) { mutableStateOf<SongCustomEdit?>(null) }
+    var previewOffsetMs by remember(track.id) { mutableStateOf<Long?>(null) }
+    var showSongEditor by remember { mutableStateOf(false) }
+    var showPosterSheet by remember { mutableStateOf(false) }
+    var posterSeedIndex by remember { mutableIntStateOf(0) }
+
+    var rawLines by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
     var lines by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
     var isSynced by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }
+    var isTranslating by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
 
-    LaunchedEffect(track.id) {
-        isLoading = true
-        val result = lyricsClient.getLyrics(track.title, track.artist, track.durationSeconds)
-        lines = result.lines
-        isSynced = result.isSynced
-        isLoading = false
+    BackHandler(enabled = showSongEditor || showPosterSheet) {
+        when {
+            showPosterSheet -> showPosterSheet = false
+            showSongEditor -> {
+                previewOffsetMs = null
+                showSongEditor = false
+            }
+        }
     }
 
-    val activeIndex = remember(lines, currentPositionMs) {
+    LaunchedEffect(track.id, track.videoId, customEditsVersion) {
+        val loadedEdit = localDb.getSongCustomEdit(track.id, track.videoId)
+        customEdit = loadedEdit
+        val customParsed = loadedEdit?.customLrc?.takeIf { it.isNotBlank() }?.let {
+            CustomLyricsHelper.parseCustomLrcToResult(it)
+        }
+        if (customParsed != null) {
+            rawLines = customParsed.lines
+            lines = if (settings.aiRomanizationEnabled) {
+                LyricsRomanizer.romanizeLines(customParsed.lines)
+            } else {
+                customParsed.lines
+            }
+            isSynced = customParsed.isSynced
+            isLoading = false
+        } else {
+            val baseResult = fetchedResult ?: run {
+                isLoading = true
+                rawLines = emptyList()
+                lines = emptyList()
+                lyricsClient.getLyrics(
+                    title = track.title,
+                    artist = track.artist,
+                    durationSeconds = track.durationSeconds,
+                    videoId = track.videoId,
+                    album = track.album,
+                    context = context,
+                    trackId = track.id,
+                    bypassCustomOverride = true
+                ).also { fetchedResult = it }
+            }
+            rawLines = baseResult.lines
+            lines = if (settings.aiRomanizationEnabled) {
+                LyricsRomanizer.romanizeLines(baseResult.lines)
+            } else {
+                baseResult.lines
+            }
+            isSynced = baseResult.isSynced
+            isLoading = false
+        }
+    }
+
+    LaunchedEffect(
+        track.id,
+        rawLines,
+        settings.aiRomanizationEnabled,
+        settings.aiTranslationEnabled,
+        settings.aiTargetLanguage,
+        settings.aiProvider,
+        settings.geminiApiKey,
+        settings.aiApiKey
+    ) {
+        if (rawLines.isNotEmpty()) {
+            val updated = if (settings.aiRomanizationEnabled) {
+                LyricsRomanizer.romanizeLines(rawLines)
+            } else {
+                rawLines
+            }
+            lines = updated
+            if (settings.aiTranslationEnabled) {
+                isTranslating = true
+                try {
+                    lines = LyricsTranslator.translateLines(
+                        context = context,
+                        lines = updated,
+                        targetLanguage = settings.aiTargetLanguage,
+                        aiProvider = settings.aiProvider,
+                        geminiKey = settings.geminiApiKey,
+                        openRouterKey = settings.aiApiKey
+                    )
+                } finally {
+                    isTranslating = false
+                }
+            }
+        }
+    }
+
+    val activeOffsetMs = previewOffsetMs ?: customEdit?.lyricsOffsetMs ?: 0L
+    val effectivePositionMs = remember(currentPositionMs, activeOffsetMs) {
+        CustomLyricsHelper.effectivePositionMs(currentPositionMs, activeOffsetMs)
+    }
+
+    val activeIndex = remember(lines, effectivePositionMs, isSynced) {
         if (!isSynced || lines.isEmpty()) -1
         else {
-            val idx = lines.indexOfLast { it.timestampMs <= currentPositionMs }
+            val idx = lines.indexOfLast { it.timestampMs <= effectivePositionMs }
             if (idx >= 0) idx else 0
         }
     }
@@ -214,23 +320,94 @@ fun LyricsSheet(
                 }
             }
 
-            // Sync Badge indicator
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White.copy(alpha = 0.12f))
-                    .border(0.5.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
-            ) {
-                Text(
-                    text = if (isSynced) "SYNCED" else "PLAIN",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 9.sp,
-                        letterSpacing = 1.sp
-                    ),
-                    color = if (isSynced) currentAccent else Color.White.copy(alpha = 0.7f)
-                )
+            // Edit / Timing Offset Action + Sync Badges
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (activeOffsetMs != 0L) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(currentAccent.copy(alpha = 0.14f))
+                            .border(0.5.dp, currentAccent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                            .clickable { showSongEditor = true }
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = if (activeOffsetMs > 0L) "+${activeOffsetMs}ms" else "${activeOffsetMs}ms",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 9.sp
+                            ),
+                            color = currentAccent
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+                if (lines.isNotEmpty()) {
+                    IconButton(
+                        onClick = {
+                            posterSeedIndex = activeIndex.coerceAtLeast(0)
+                            showPosterSheet = true
+                        },
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Share,
+                            contentDescription = "Share lyric poster card",
+                            tint = Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(2.dp))
+                }
+                IconButton(
+                    onClick = { showSongEditor = true },
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = "Edit lyrics & timing offset",
+                        tint = Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                if (isTranslating) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(currentAccent.copy(alpha = 0.16f))
+                            .border(0.5.dp, currentAccent.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "TRANSLATING...",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 9.sp,
+                                letterSpacing = 1.sp
+                            ),
+                            color = currentAccent
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .border(0.5.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = if (isSynced) "SYNCED" else "PLAIN",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.sp,
+                            letterSpacing = 1.sp
+                        ),
+                        color = if (isSynced) currentAccent else Color.White.copy(alpha = 0.7f)
+                    )
+                }
             }
         }
 
@@ -276,7 +453,7 @@ fun LyricsSheet(
                                 index = index,
                                 activeIndex = activeIndex,
                                 nextTimestampMs = nextTimestamp,
-                                currentPositionMs = currentPositionMs,
+                                currentPositionMs = effectivePositionMs,
                                 isSynced = isSynced,
                                 animationStyle = settings.lyricsAnimationStyle,
                                 position = settings.lyricsPosition,
@@ -286,16 +463,47 @@ fun LyricsSheet(
                                 standardBlur = settings.lyricsStandardBlur,
                                 glowEffect = settings.lyricsGlowEffect,
                                 accentColor = Color.White,
+                                romanizeAsMainLyrics = settings.romanizeAsMainLyrics,
                                 onClick = {
                                     if (settings.lyricsClick && isSynced) {
-                                        onSeekTo(line.timestampMs)
+                                        onSeekTo(
+                                            CustomLyricsHelper.seekPositionForLine(line.timestampMs, activeOffsetMs)
+                                        )
                                     }
+                                },
+                                onLongClick = {
+                                    posterSeedIndex = index
+                                    showPosterSheet = true
                                 }
                             )
                         }
                     }
                 }
             }
+        }
+
+        if (showSongEditor) {
+            SongEditorDialog(
+                track = track,
+                initialTab = SongEditorTab.LYRICS_TIMING,
+                initialLyricsText = CustomLyricsHelper.formatLinesAsEditableText(rawLines, isSynced),
+                onOffsetPreview = { previewOffsetMs = it },
+                onSave = { previewOffsetMs = null },
+                onDismiss = {
+                    previewOffsetMs = null
+                    showSongEditor = false
+                }
+            )
+        }
+
+        if (showPosterSheet && lines.isNotEmpty()) {
+            LyricsPosterSheet(
+                track = track,
+                lines = lines,
+                initialSelectedIndex = posterSeedIndex,
+                romanizeAsMain = settings.romanizeAsMainLyrics,
+                onDismiss = { showPosterSheet = false }
+            )
         }
     }
 }

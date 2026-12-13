@@ -1,7 +1,9 @@
 package com.uta.wave.ui.settings.icon
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -19,6 +21,7 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import com.uta.wave.MainActivity
 import com.uta.wave.player.AppLogger
+import com.uta.wave.ui.theme.ThemePolicy
 import java.io.File
 import java.io.FileOutputStream
 
@@ -246,7 +249,9 @@ object AppIconHelper {
             return false
         }
 
-        val launchIntent = Intent(context, MainActivity::class.java).apply {
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        } ?: Intent(context, MainActivity::class.java).apply {
             action = Intent.ACTION_MAIN
             addCategory(Intent.CATEGORY_LAUNCHER)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -263,5 +268,32 @@ object AppIconHelper {
             .build()
 
         return ShortcutManagerCompat.requestPinShortcut(context, shortcutInfo, null)
+    }
+
+    /**
+     * Switches the active Android system launcher icon by enabling the matching <activity-alias>
+     * and disabling the other launcher aliases via PackageManager.
+     */
+    fun applyLauncherAlias(context: Context, presetId: String): Boolean {
+        val targetAlias = ThemePolicy.resolveLauncherAliasClass(presetId)
+        val pm = context.packageManager
+        return try {
+            ThemePolicy.LAUNCHER_ALIASES.forEach { spec ->
+                val state = if (spec.aliasClass == targetAlias) {
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                } else {
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                }
+                pm.setComponentEnabledSetting(
+                    ComponentName(context.packageName, spec.aliasClass),
+                    state,
+                    PackageManager.DONT_KILL_APP
+                )
+            }
+            true
+        } catch (e: Exception) {
+            AppLogger.e("Failed to switch launcher alias to $targetAlias", e)
+            false
+        }
     }
 }

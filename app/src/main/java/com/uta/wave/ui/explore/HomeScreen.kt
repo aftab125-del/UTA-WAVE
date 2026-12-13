@@ -36,10 +36,12 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Verified
@@ -47,7 +49,7 @@ import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Cast
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.TrendingUp
+import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -80,6 +82,9 @@ import coil.compose.AsyncImage
 import com.uta.wave.data.innertube.InnerTubeClient
 import com.uta.wave.data.innertube.TrackItem
 import com.uta.wave.data.local.LocalDatabase
+import com.uta.wave.data.taste.ExclusionFilter
+import com.uta.wave.data.taste.HomeTasteProfile
+import com.uta.wave.data.taste.LocalTasteEngine
 import com.uta.wave.player.PlaybackManager
 import com.uta.wave.ui.components.SongMenuBottomSheet
 import com.uta.wave.util.NetworkMonitor
@@ -103,6 +108,8 @@ fun HomeScreen(
     onPlayTrack: (TrackItem, List<TrackItem>) -> Unit,
     onToggleFavorite: (TrackItem) -> Unit,
     onNavigateToCharts: () -> Unit = {},
+    onOpenMusicFlow: () -> Unit = {},
+    onOpenPodcasts: () -> Unit = {},
     onNavigateToSearch: () -> Unit = {},
     onNavigateToLibrary: () -> Unit = {},
     onOpenDiagnostics: () -> Unit = {},
@@ -116,6 +123,7 @@ fun HomeScreen(
     val context = LocalContext.current
     val innerTubeClient = remember { InnerTubeClient() }
     val localDatabase = remember { LocalDatabase.getInstance(context) }
+    val tasteEngine = remember(context) { LocalTasteEngine(context) }
     val downloadedTracks by localDatabase.downloadsFlow.collectAsState(initial = emptyList())
     val playlists by localDatabase.playlistsFlow.collectAsState(initial = emptyList())
     val hiddenTrackIds by localDatabase.hiddenTrackIdsFlow.collectAsState(initial = emptySet())
@@ -128,10 +136,18 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
+    val excludedArtists = remember(userSettings.excludedArtistsRaw) {
+        ExclusionFilter.deserializeStringSet(userSettings.excludedArtistsRaw)
+    }
+    val skipCounts = remember(userSettings.trackSkipCountsRaw) {
+        ExclusionFilter.deserializeIntMap(userSettings.trackSkipCountsRaw)
+    }
+
     var trendingTracks by remember { mutableStateOf<List<TrackItem>>(emptyList()) }
     var moodTracks by remember { mutableStateOf<List<TrackItem>>(emptyList()) }
     var similarTracks1 by remember { mutableStateOf<List<TrackItem>>(emptyList()) }
     var similarTracks2 by remember { mutableStateOf<List<TrackItem>>(emptyList()) }
+    var tasteProfile by remember { mutableStateOf<HomeTasteProfile?>(null) }
     var selectedMood by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(isOnline) }
     var selectedTrackForMenu by remember { mutableStateOf<TrackItem?>(null) }
@@ -159,28 +175,53 @@ fun HomeScreen(
         Pair("Hip Hop", Color(0xFF673AB7))
     )
 
-    LaunchedEffect(isOnline) {
+    LaunchedEffect(
+        isOnline,
+        trendingTracks,
+        recentHistory,
+        favoritesList,
+        hiddenTrackIds,
+        userSettings.excludedArtistsRaw,
+        userSettings.trackSkipCountsRaw
+    ) {
+        val profile = tasteEngine.computeHomePersonalization(trendingTracks)
+        tasteProfile = profile
+        if (isOnline && profile.topArtists.isNotEmpty() && similarTracks1.isEmpty()) {
+            val a1 = profile.topArtists.firstOrNull()
+            val a2 = profile.topArtists.getOrNull(1)
+            if (!a1.isNullOrBlank()) {
+                scope.launch { similarTracks1 = innerTubeClient.search("$a1 hits") }
+            }
+            if (!a2.isNullOrBlank()) {
+                scope.launch { similarTracks2 = innerTubeClient.search("$a2 hits") }
+            }
+        }
+    }
+
+    LaunchedEffect(isOnline, userSettings.contentCountry) {
         if (!isOnline) {
             isLoading = false
             return@LaunchedEffect
         }
-        if (trendingTracks.isEmpty()) {
-            isLoading = true
-            val trending = innerTubeClient.getTrending()
-            trendingTracks = trending
-            isLoading = false
+        isLoading = true
+        val trending = innerTubeClient.getTrending(userSettings.contentCountry)
+        trendingTracks = trending
+        isLoading = false
 
-            // Load similar artist recommendations in background
-            if (trending.isNotEmpty()) {
-                val artist1 = trending.firstOrNull()?.artist ?: "The Weeknd"
-                val artist2 = trending.getOrNull(4)?.artist ?: "Dua Lipa"
-                scope.launch {
-                    similarTracks1 = innerTubeClient.search("$artist1 hits")
-                }
-                scope.launch {
-                    similarTracks2 = innerTubeClient.search("$artist2 hits")
-                }
-            }
+        val profile = tasteEngine.computeHomePersonalization(trending)
+        tasteProfile = profile
+        val artist1 = profile.topArtists.firstOrNull()
+            ?: ExclusionFilter.filterTracks(trending, hiddenTrackIds, excludedArtists, skipCounts)
+                .firstOrNull()?.artist
+        val artist2 = profile.topArtists.getOrNull(1)
+            ?: ExclusionFilter.filterTracks(trending, hiddenTrackIds, excludedArtists, skipCounts)
+                .firstOrNull { !it.artist.equals(artist1, ignoreCase = true) }?.artist
+
+        if (!artist1.isNullOrBlank()) {
+            scope.launch { similarTracks1 = innerTubeClient.search("$artist1 hits") }
+        }
+        if (!artist2.isNullOrBlank()) {
+            scope.launch { similarTracks2 = innerTubeClient.search("$artist2 hits") }
         }
     }
 
@@ -199,7 +240,14 @@ fun HomeScreen(
     }
 
     val rawActiveList = if (selectedMood != null && moodTracks.isNotEmpty()) moodTracks else trendingTracks
-    val activeList = rawActiveList.filter { it.id !in hiddenTrackIds }
+    val activeList = remember(rawActiveList, hiddenTrackIds, excludedArtists, skipCounts) {
+        ExclusionFilter.filterTracks(
+            tracks = rawActiveList,
+            hiddenTrackIds = hiddenTrackIds,
+            excludedArtists = excludedArtists,
+            skipCounts = skipCounts
+        )
+    }
 
     Box(
         modifier = modifier
@@ -270,6 +318,28 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    IconButton(
+                        onClick = onOpenMusicFlow,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.GraphicEq,
+                            contentDescription = "Music Flow",
+                            tint = ElectricViolet,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onNavigateToCharts,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.TrendingUp,
+                            contentDescription = "Regional Charts",
+                            tint = ElectricViolet,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                     IconButton(
                         onClick = onOpenListeningSummary,
                         modifier = Modifier.size(36.dp)
@@ -679,7 +749,11 @@ fun HomeScreen(
             // 3. HORIZONTAL CENTERED HERO CAROUSEL
             // -------------------------------------------------------------
             item {
-                val heroItems = activeList.take(5)
+                val heroItems = if (selectedMood != null) {
+                    activeList.take(5)
+                } else {
+                    (tasteProfile?.quickPicks ?: emptyList()).ifEmpty { activeList }.take(5)
+                }
                 if (heroItems.isNotEmpty()) {
                     val pagerState = rememberPagerState(pageCount = { heroItems.size })
 
@@ -735,7 +809,9 @@ fun HomeScreen(
                                         .padding(horizontal = 10.dp, vertical = 4.dp)
                                 ) {
                                     Text(
-                                        text = selectedMood?.uppercase() ?: "FEATURED MIX",
+                                        text = selectedMood?.uppercase()
+                                            ?: tasteProfile?.timeSlotLabel?.uppercase()
+                                            ?: "FEATURED MIX",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 10.sp,
@@ -1006,7 +1082,15 @@ fun HomeScreen(
             // 6. "SPEED DIAL" 3-Column Square Grid with Frosted Center Play Button
             // -------------------------------------------------------------
             item {
-                val speedDialItems = (pinnedSpeedDial.filter { it.id !in hiddenTrackIds } + activeList.drop(13))
+                val speedDialItems = (tasteProfile?.speedDialItems ?: emptyList())
+                    .ifEmpty {
+                        ExclusionFilter.filterTracks(
+                            tracks = pinnedSpeedDial + activeList.drop(13),
+                            hiddenTrackIds = hiddenTrackIds,
+                            excludedArtists = excludedArtists,
+                            skipCounts = skipCounts
+                        )
+                    }
                     .distinctBy { it.id }
                     .take(9)
                     .ifEmpty { activeList.take(9) }
@@ -1190,7 +1274,8 @@ fun HomeScreen(
                             }
                         }
 
-                        // Sounds from Shorts Card (Yellow to Coral)
+                        // Short Vibes Card (Real duration-filtered tracks)
+                        val shortsMix = (tasteProfile?.shortsMixTracks ?: emptyList()).ifEmpty { activeList.take(12) }
                         item {
                             Box(
                                 modifier = Modifier
@@ -1204,8 +1289,8 @@ fun HomeScreen(
                                         )
                                     )
                                     .clickable {
-                                        if (activeList.isNotEmpty()) {
-                                            onPlayTrack(activeList.random(), activeList)
+                                        if (shortsMix.isNotEmpty()) {
+                                            onPlayTrack(shortsMix.first(), shortsMix)
                                         }
                                     }
                                     .padding(14.dp)
@@ -1213,14 +1298,15 @@ fun HomeScreen(
                                 Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
                                     Icon(Icons.Default.MusicNote, contentDescription = null, tint = Color.White, modifier = Modifier.size(32.dp))
                                     Column {
-                                        Text("Sounds from Shorts", color = Color.White, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp))
-                                        Text("Auto playlist • 12 songs", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp))
+                                        Text("Quick Discoveries", color = Color.White, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp))
+                                        Text("Curated • ${shortsMix.size} songs", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp))
                                     }
                                 }
                             }
                         }
 
-                        // Episodes for Later Card (Indigo to Cyan)
+                        // My Taste Mix Card (Indigo to Cyan - Local Taste Engine)
+                        val dailyMix = (tasteProfile?.dailyMixTracks ?: emptyList()).ifEmpty { activeList }
                         item {
                             Box(
                                 modifier = Modifier
@@ -1234,15 +1320,50 @@ fun HomeScreen(
                                         )
                                     )
                                     .clickable {
-                                        Toast.makeText(context, "Episodes playlist loaded", Toast.LENGTH_SHORT).show()
+                                        if (dailyMix.isNotEmpty()) {
+                                            onPlayTrack(dailyMix.first(), dailyMix)
+                                        }
+                                        scope.launch {
+                                            tasteEngine.refreshTasteMixPlaylist()
+                                        }
                                     }
                                     .padding(14.dp)
                             ) {
                                 Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
                                     Icon(Icons.Default.Bookmark, contentDescription = null, tint = Color.White, modifier = Modifier.size(30.dp))
                                     Column {
-                                        Text("Episodes for Later", color = Color.White, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp))
-                                        Text("Auto playlist • 6 episodes", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp))
+                                        Text("My Taste Mix", color = Color.White, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp))
+                                        Text(
+                                            text = if (dailyMix.isNotEmpty()) "For you • ${dailyMix.size} tracks" else "Play to build mix",
+                                            color = Color.White.copy(alpha = 0.8f),
+                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Podcasts & Shows Card
+                        item {
+                            Box(
+                                modifier = Modifier
+                                    .width(180.dp)
+                                    .height(130.dp)
+                                    .shadow(8.dp, RoundedCornerShape(20.dp))
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(Color(0xFF0F766E), Color(0xFF2DD4BF))
+                                        )
+                                    )
+                                    .clickable(onClick = onOpenPodcasts)
+                                    .padding(14.dp)
+                            ) {
+                                Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+                                    Icon(Icons.Default.Podcasts, contentDescription = null, tint = Color.White, modifier = Modifier.size(30.dp))
+                                    Column {
+                                        Text("Podcasts & Shows", color = Color.White, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp))
+                                        Text("Browse & resume episodes", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp))
                                     }
                                 }
                             }
@@ -1282,10 +1403,79 @@ fun HomeScreen(
             }
 
             // -------------------------------------------------------------
-            // 8. "Similar to [Artist]" Horizontal Carousels
+            // 7b. "Forgotten Favorites" Rediscovery Carousel
             // -------------------------------------------------------------
-            val artist1Name = activeList.firstOrNull()?.artist ?: "The Weeknd"
-            val artist1Tracks = if (similarTracks1.isNotEmpty()) similarTracks1 else activeList.drop(2).take(8)
+            val forgottenList = tasteProfile?.forgottenFavorites.orEmpty()
+            if (forgottenList.isNotEmpty()) {
+                item {
+                    Column(modifier = Modifier.padding(top = 12.dp, bottom = 6.dp)) {
+                        Text(
+                            text = "Forgotten Favorites",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp
+                            ),
+                            color = TextPrimary,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(forgottenList) { track ->
+                                Column(
+                                    modifier = Modifier
+                                        .width(135.dp)
+                                        .clickable { onPlayTrack(track, forgottenList) }
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(135.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(SurfaceDark)
+                                            .border(1.dp, CardBorder.copy(alpha = 0.8f), RoundedCornerShape(16.dp))
+                                    ) {
+                                        AsyncImage(
+                                            model = track.artworkUrl,
+                                            contentDescription = track.title,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.matchParentSize()
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = track.title,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = track.artist,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // -------------------------------------------------------------
+            // 8. "Similar to [Artist]" Horizontal Carousels (Real Taste Seeds)
+            // -------------------------------------------------------------
+            val artist1Name = tasteProfile?.topArtists?.firstOrNull()
+                ?: activeList.firstOrNull()?.artist
+                ?: "Trending"
+            val artist1Tracks = ExclusionFilter.filterTracks(
+                tracks = if (similarTracks1.isNotEmpty()) similarTracks1 else activeList.drop(2).take(8),
+                hiddenTrackIds = hiddenTrackIds,
+                excludedArtists = excludedArtists,
+                skipCounts = skipCounts
+            )
 
             item {
                 Column(modifier = Modifier.padding(top = 10.dp)) {
@@ -1370,8 +1560,15 @@ fun HomeScreen(
             }
 
             // Second "Similar to [Artist 2]" Carousel
-            val artist2Name = activeList.getOrNull(4)?.artist ?: "Dua Lipa"
-            val artist2Tracks = if (similarTracks2.isNotEmpty()) similarTracks2 else activeList.drop(6).take(8)
+            val artist2Name = tasteProfile?.topArtists?.getOrNull(1)
+                ?: activeList.firstOrNull { !it.artist.equals(artist1Name, ignoreCase = true) }?.artist
+                ?: "Featured"
+            val artist2Tracks = ExclusionFilter.filterTracks(
+                tracks = if (similarTracks2.isNotEmpty()) similarTracks2 else activeList.drop(6).take(8),
+                hiddenTrackIds = hiddenTrackIds,
+                excludedArtists = excludedArtists,
+                skipCounts = skipCounts
+            )
 
             item {
                 Column(modifier = Modifier.padding(top = 16.dp)) {

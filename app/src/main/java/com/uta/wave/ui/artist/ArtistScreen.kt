@@ -42,10 +42,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.border
+import com.uta.wave.data.account.AccountSyncManager
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,11 +64,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.uta.wave.data.canvas.CanvasArtwork
+import com.uta.wave.data.canvas.CanvasArtworkProvider
 import com.uta.wave.data.innertube.AlbumCard
 import com.uta.wave.data.innertube.ArtistCard
 import com.uta.wave.data.innertube.ArtistPage
 import com.uta.wave.data.innertube.InnerTubeClient
 import com.uta.wave.data.innertube.TrackItem
+import com.uta.wave.data.preferences.UserPreferences
+import com.uta.wave.ui.components.CanvasArtworkPlayer
 import com.uta.wave.ui.theme.TextMuted
 import com.uta.wave.ui.theme.TextPrimary
 import com.uta.wave.ui.theme.TextSecondary
@@ -82,8 +91,14 @@ fun ArtistScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val userPrefs = remember { UserPreferences.getInstance(context) }
+    val settings by userPrefs.settingsFlow.collectAsState()
+    val syncManager = remember { AccountSyncManager.getInstance(context) }
+    val coroutineScope = rememberCoroutineScope()
     val innerTubeClient = remember { InnerTubeClient() }
     var artistPage by remember { mutableStateOf<ArtistPage?>(null) }
+    var isSubscribed by remember { mutableStateOf(false) }
+    var artistCanvas by remember(artistIdOrName) { mutableStateOf<CanvasArtwork?>(null) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var showBioDialog by remember { mutableStateOf(false) }
@@ -107,10 +122,27 @@ fun ArtistScreen(
         val page = innerTubeClient.getArtist(resolvedId)
         if (page != null) {
             artistPage = page
+            isSubscribed = syncManager.isArtistSubscribed(page.id)
         } else {
             errorMsg = "Could not load artist profile"
         }
         isLoading = false
+    }
+
+    LaunchedEffect(artistPage?.id, settings.canvasThumbnailAnimation) {
+        val page = artistPage
+        if (page == null || !settings.canvasThumbnailAnimation) {
+            artistCanvas = null
+            return@LaunchedEffect
+        }
+        val probeTerm = page.albums.firstOrNull()?.title
+            ?: page.topSongs.firstOrNull()?.title.orEmpty()
+        if (probeTerm.isNotBlank()) {
+            artistCanvas = CanvasArtworkProvider.getAlbumOrArtistCanvas(
+                albumOrTopSong = probeTerm,
+                artist = page.name
+            )
+        }
     }
 
     Box(
@@ -190,6 +222,17 @@ fun ArtistScreen(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .background(Color(0xFF261D2B))
+                                )
+                            }
+
+                            if (settings.canvasThumbnailAnimation && artistCanvas?.preferredAnimationUrl != null) {
+                                CanvasArtworkPlayer(
+                                    primaryUrl = artistCanvas?.preferredAnimationUrl,
+                                    fallbackUrl = artistCanvas?.videoUrl,
+                                    isPlaying = true,
+                                    modifier = Modifier.fillMaxSize(),
+                                    clipStartMs = artistCanvas?.clipStartMs,
+                                    clipEndMs = artistCanvas?.clipEndMs
                                 )
                             }
 
@@ -322,6 +365,45 @@ fun ArtistScreen(
                                         contentDescription = "Shuffle",
                                         tint = Color.White,
                                         modifier = Modifier.size(20.dp)
+                                    )
+                                }
+
+                                // Subscribe / Follow Artist Button (syncs to YouTube Music when signed in)
+                                Box(
+                                    modifier = Modifier
+                                        .height(46.dp)
+                                        .clip(RoundedCornerShape(24.dp))
+                                        .background(
+                                            if (isSubscribed) Color(0xFF4ADE80).copy(alpha = 0.16f)
+                                            else Color(0xFF261D2B)
+                                        )
+                                        .border(
+                                            1.dp,
+                                            if (isSubscribed) Color(0xFF4ADE80).copy(alpha = 0.55f)
+                                            else Color.White.copy(alpha = 0.15f),
+                                            RoundedCornerShape(24.dp)
+                                        )
+                                        .clickable {
+                                            coroutineScope.launch {
+                                                syncManager.toggleArtistSubscription(page.id)
+                                                    .onSuccess { nowSub ->
+                                                        isSubscribed = nowSub
+                                                        Toast.makeText(
+                                                            context,
+                                                            if (nowSub) "Subscribed to ${page.name}" else "Unsubscribed from ${page.name}",
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    }
+                                            }
+                                        }
+                                        .padding(horizontal = 14.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (isSubscribed) "Subscribed" else "Subscribe",
+                                        color = if (isSubscribed) Color(0xFF4ADE80) else Color.White,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp
                                     )
                                 }
                             }

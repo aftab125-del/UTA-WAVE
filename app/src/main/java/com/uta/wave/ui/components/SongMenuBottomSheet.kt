@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
@@ -31,11 +32,13 @@ import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -46,10 +49,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -70,8 +71,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.uta.wave.data.downloads.AudioDownloadManager
+import com.uta.wave.data.downloads.AudioExportService
 import com.uta.wave.data.innertube.TrackItem
 import com.uta.wave.data.local.LocalDatabase
+import com.uta.wave.data.preferences.UserPreferences
 import com.uta.wave.ui.recognizer.BlushRose
 import com.uta.wave.ui.theme.CardBorder
 import com.uta.wave.ui.theme.ElectricViolet
@@ -102,6 +105,8 @@ fun SongMenuBottomSheet(
     val scope = rememberCoroutineScope()
     val localDatabase = remember { LocalDatabase.getInstance(context) }
     val downloadManager = remember { AudioDownloadManager.getInstance(context) }
+    val userPrefs = remember { UserPreferences.getInstance(context) }
+    val settings by userPrefs.settingsFlow.collectAsState()
 
     val playlists by localDatabase.playlistsFlow.collectAsState(initial = emptyList())
     val hiddenTrackIds by localDatabase.hiddenTrackIdsFlow.collectAsState(initial = emptySet())
@@ -110,16 +115,24 @@ fun SongMenuBottomSheet(
         downloadManager.isDownloaded(track.id) || downloadManager.isDownloaded(track.videoId) ||
         downloadedTracks.any { it.id == track.id || it.videoId == track.videoId }
     }
+    val excludedArtists = remember(settings.excludedArtistsRaw) {
+        com.uta.wave.data.taste.ExclusionFilter.deserializeStringSet(settings.excludedArtistsRaw)
+    }
+    val isArtistExcluded = remember(track.artist, excludedArtists) {
+        com.uta.wave.data.taste.ExclusionFilter.isArtistExcluded(track.artist, excludedArtists)
+    }
     val isSongHidden = hiddenTrackIds.contains(track.id)
     val isPlaylistMode = !playlistId.isNullOrBlank()
     val isLocal = track.videoId.startsWith("content://") || track.videoId.startsWith("file://") || track.id.startsWith("local")
 
     var showPlaylistPicker by remember { mutableStateOf(false) }
     var showSongDetails by remember { mutableStateOf(false) }
+    var showSongDna by remember { mutableStateOf(false) }
     var showTrimRingtone by remember { mutableStateOf(false) }
     var showEditSongDialog by remember { mutableStateOf(false) }
 
-    ModalBottomSheet(
+    if (!showSongDna) {
+        ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = Color(0xFF140E18),
         scrimColor = Color.Black.copy(alpha = 0.65f),
@@ -240,17 +253,17 @@ fun SongMenuBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                if (isPlaylistMode) {
-                    // 1. Edit Song
-                    ActionMenuItem(
-                        icon = Icons.Default.Edit,
-                        title = "Edit",
-                        subtitle = "Edit song",
-                        onClick = {
-                            showEditSongDialog = true
-                        }
-                    )
+                // Edit Song & Lyrics (available in playlists and general menus)
+                ActionMenuItem(
+                    icon = Icons.Default.Edit,
+                    title = if (isPlaylistMode) "Edit" else "Edit song & lyrics",
+                    subtitle = "Title, cover art, .lrc & timing offset",
+                    onClick = {
+                        showEditSongDialog = true
+                    }
+                )
 
+                if (isPlaylistMode) {
                     // 2. Play next
                     ActionMenuItem(
                         icon = Icons.AutoMirrored.Filled.PlaylistPlay,
@@ -444,6 +457,20 @@ fun SongMenuBottomSheet(
                         )
                     }
 
+                    // Export tagged audio (.m4a)
+                    if (settings.enableExportAsMp3 && !isLocal) {
+                        ActionMenuItem(
+                            icon = Icons.Default.SaveAlt,
+                            title = "Export audio (M4A)",
+                            subtitle = "Save tagged AAC file to Music folder",
+                            onClick = {
+                                AudioExportService.startExport(context, track)
+                                Toast.makeText(context, "Exporting ${track.title}...", Toast.LENGTH_SHORT).show()
+                                onDismiss()
+                            }
+                        )
+                    }
+
                     // Set as Ringtone
                     ActionMenuItem(
                         icon = Icons.Default.Notifications,
@@ -462,6 +489,52 @@ fun SongMenuBottomSheet(
                         onClick = {
                             onOpenArtist?.invoke(track.artist)
                             onDismiss()
+                        }
+                    )
+
+                    // Hide from Home & Mixes
+                    ActionMenuItem(
+                        icon = Icons.Default.VisibilityOff,
+                        title = if (isSongHidden) "Unhide from Home" else "Hide from Home",
+                        subtitle = if (isSongHidden) "Allow this song in Home mixes & charts" else "Exclude this song from mixes, radio & Home",
+                        onClick = {
+                            scope.launch {
+                                if (isSongHidden) {
+                                    localDatabase.unhideSongFromHome(track.id)
+                                    Toast.makeText(context, "Unhidden from Home", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    localDatabase.hideSongFromHome(track.id)
+                                    Toast.makeText(context, "Hidden from Home & Radio", Toast.LENGTH_SHORT).show()
+                                }
+                                onDismiss()
+                            }
+                        }
+                    )
+
+                    // Exclude Artist from Taste & Recommendations
+                    ActionMenuItem(
+                        icon = Icons.Default.Block,
+                        title = if (isArtistExcluded) "Allow ${track.artist}" else "Exclude artist",
+                        subtitle = if (isArtistExcluded) "Include this artist in recommendations again" else "Mute ${track.artist} from recommendations & mixes",
+                        onClick = {
+                            if (isArtistExcluded) {
+                                userPrefs.unexcludeArtist(track.artist)
+                                Toast.makeText(context, "Allowed ${track.artist}", Toast.LENGTH_SHORT).show()
+                            } else {
+                                userPrefs.excludeArtist(track.artist)
+                                Toast.makeText(context, "Excluded ${track.artist} from mixes", Toast.LENGTH_SHORT).show()
+                            }
+                            onDismiss()
+                        }
+                    )
+
+                    // Song DNA & Credits
+                    ActionMenuItem(
+                        icon = Icons.Default.GraphicEq,
+                        title = "Song DNA & Credits",
+                        subtitle = "Credits, BPM & key, reception & artist story",
+                        onClick = {
+                            showSongDna = true
                         }
                     )
 
@@ -495,6 +568,7 @@ fun SongMenuBottomSheet(
 
             Spacer(modifier = Modifier.height(18.dp))
         }
+    }
     }
 
     // Sub-Dialog 1: Add to Playlist Sheet
@@ -531,6 +605,7 @@ fun SongMenuBottomSheet(
         SongDetailsDialog(
             track = track,
             durationMs = track.durationSeconds * 1000L,
+            onOpenArtist = onOpenArtist,
             onDismiss = {
                 showSongDetails = false
                 onDismiss()
@@ -550,21 +625,34 @@ fun SongMenuBottomSheet(
         )
     }
 
-    // Sub-Dialog 4: Edit Song Dialog
+    // Sub-Dialog 4: Rich Song & Lyrics Editor Dialog
     if (showEditSongDialog) {
-        EditSongDialog(
+        SongEditorDialog(
             track = track,
-            onSave = { updatedTitle, updatedArtist, updatedAlbum ->
-                scope.launch {
-                    localDatabase.updateTrackMetadata(track.id, updatedTitle, updatedArtist, updatedAlbum)
-                    val updated = track.copy(title = updatedTitle, artist = updatedArtist, album = updatedAlbum)
-                    onTrackUpdated?.invoke(updated)
-                    Toast.makeText(context, "Song updated", Toast.LENGTH_SHORT).show()
-                    showEditSongDialog = false
-                    onDismiss()
-                }
+            onSave = { updated ->
+                onTrackUpdated?.invoke(updated)
+                showEditSongDialog = false
+                onDismiss()
             },
             onDismiss = { showEditSongDialog = false }
+        )
+    }
+
+    // Sub-Dialog 5: Song DNA & Credits Bottom Sheet
+    if (showSongDna) {
+        SongDnaBottomSheet(
+            track = track,
+            onOpenArtist = onOpenArtist?.let { cb ->
+                { artist ->
+                    showSongDna = false
+                    onDismiss()
+                    cb(artist)
+                }
+            },
+            onDismiss = {
+                showSongDna = false
+                onDismiss()
+            }
         )
     }
 }
@@ -660,91 +748,4 @@ private fun ActionMenuItem(
             )
         }
     }
-}
-
-@Composable
-private fun EditSongDialog(
-    track: TrackItem,
-    onSave: (title: String, artist: String, album: String?) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var editTitle by remember { mutableStateOf(track.title) }
-    var editArtist by remember { mutableStateOf(track.artist) }
-    var editAlbum by remember { mutableStateOf(track.album ?: "") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1E1724),
-        title = {
-            Text(
-                text = "Edit Song",
-                color = TextPrimary,
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = editTitle,
-                    onValueChange = { editTitle = it },
-                    label = { Text("Title", color = TextSecondary) },
-                    singleLine = true,
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color(0xFF140E18),
-                        unfocusedContainerColor = Color(0xFF140E18),
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
-                        focusedIndicatorColor = BlushRose
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = editArtist,
-                    onValueChange = { editArtist = it },
-                    label = { Text("Artist", color = TextSecondary) },
-                    singleLine = true,
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color(0xFF140E18),
-                        unfocusedContainerColor = Color(0xFF140E18),
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
-                        focusedIndicatorColor = BlushRose
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = editAlbum,
-                    onValueChange = { editAlbum = it },
-                    label = { Text("Album (Optional)", color = TextSecondary) },
-                    singleLine = true,
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color(0xFF140E18),
-                        unfocusedContainerColor = Color(0xFF140E18),
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
-                        focusedIndicatorColor = BlushRose
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    if (editTitle.isNotBlank() && editArtist.isNotBlank()) {
-                        onSave(editTitle.trim(), editArtist.trim(), editAlbum.trim().ifEmpty { null })
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = BlushRose)
-            ) {
-                Text("Save", color = Color(0xFF140E18), fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", color = TextSecondary)
-            }
-        }
-    )
 }

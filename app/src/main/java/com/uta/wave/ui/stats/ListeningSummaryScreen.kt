@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -34,7 +35,6 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -88,6 +88,7 @@ import com.uta.wave.ui.theme.TextSecondary
 fun ListeningSummaryScreen(
     onBack: () -> Unit,
     onPlayTrack: ((TrackItem, List<TrackItem>) -> Unit)? = null,
+    onOpenWrapped: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -143,6 +144,67 @@ fun ListeningSummaryScreen(
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // Interactive UTA Wrapped Launcher Banner
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(Color(0xFF4C1D95), Color(0xFF9D174D))
+                        )
+                    )
+                    .border(1.dp, Color(0xFFF3D7EC).copy(alpha = 0.45f), RoundedCornerShape(22.dp))
+                    .clickable(onClick = onOpenWrapped)
+                    .padding(horizontal = 18.dp, vertical = 16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "YOUR SONIC RECAP IS READY",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp,
+                                fontSize = 10.sp
+                            ),
+                            color = Color(0xFFF3D7EC)
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Open Interactive UTA Wrapped",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 17.sp
+                            ),
+                            color = Color.White
+                        )
+                        Text(
+                            text = "8 slides, Sound Status persona & 9:16 share card",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.8f)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFF3D7EC)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = "Open UTA Wrapped",
+                            tint = Color(0xFF3B1E38),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+
             // -------------------------------------------------------------
             // 1. TODAY'S LISTENING CARD (Prominently requested by user)
             // -------------------------------------------------------------
@@ -223,7 +285,7 @@ fun ListeningSummaryScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Default.TrendingUp,
+                            imageVector = Icons.AutoMirrored.Filled.TrendingUp,
                             contentDescription = null,
                             tint = ElectricViolet,
                             modifier = Modifier.size(26.dp)
@@ -817,33 +879,41 @@ fun ListeningSummaryScreen(
 
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            summary.topStyles.forEach { (style, percent) ->
-                                Column(modifier = Modifier.padding(vertical = 5.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = style,
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                            color = Color.White
-                                        )
-                                        Text(
-                                            text = "$percent%",
-                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                            color = SoftViolet
+                            if (summary.topStyles.isEmpty()) {
+                                Text(
+                                    text = "Play songs to uncover your real genre & style mix.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.65f)
+                                )
+                            } else {
+                                summary.topStyles.forEach { (style, percent) ->
+                                    Column(modifier = Modifier.padding(vertical = 5.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = style,
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                                color = Color.White
+                                            )
+                                            Text(
+                                                text = "$percent%",
+                                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                                color = SoftViolet
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        LinearProgressIndicator(
+                                            progress = { percent / 100f },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(6.dp)
+                                                .clip(RoundedCornerShape(3.dp)),
+                                            color = SoftViolet,
+                                            trackColor = Color.White.copy(alpha = 0.08f)
                                         )
                                     }
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    LinearProgressIndicator(
-                                        progress = { percent / 100f },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(6.dp)
-                                            .clip(RoundedCornerShape(3.dp)),
-                                        color = SoftViolet,
-                                        trackColor = Color.White.copy(alpha = 0.08f)
-                                    )
                                 }
                             }
                         }

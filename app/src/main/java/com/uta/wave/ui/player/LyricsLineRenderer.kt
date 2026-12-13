@@ -2,12 +2,16 @@ package com.uta.wave.ui.player
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -27,6 +31,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
@@ -38,7 +43,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun LyricsLineRenderer(
     line: LyricLine,
@@ -56,44 +61,38 @@ fun LyricsLineRenderer(
     glowEffect: Boolean,
     accentColor: Color,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    romanizeAsMainLyrics: Boolean = false,
+    onLongClick: (() -> Unit)? = null
 ) {
     val isActive = index == activeIndex
     val distanceFromCurrent = abs(index - activeIndex)
+    val romMain = line.romanizedText?.takeIf { it.isNotBlank() }
+    val useRomanizedAsMain = romanizeAsMainLyrics && romMain != null
+    val displayLine = remember(line, romMain, romanizeAsMainLyrics) {
+        if (romanizeAsMainLyrics && romMain != null) line.copy(text = romMain, words = emptyList()) else line
+    }
 
     // Calculate line duration and active window
-    val lineDuration = remember(line.timestampMs, nextTimestampMs) {
-        if (nextTimestampMs != null && nextTimestampMs > line.timestampMs) {
-            nextTimestampMs - line.timestampMs
+    val lineDuration = remember(displayLine.timestampMs, nextTimestampMs, displayLine.words) {
+        if (nextTimestampMs != null && nextTimestampMs > displayLine.timestampMs) {
+            nextTimestampMs - displayLine.timestampMs
         } else {
-            4000L
+            val wordTailMs = displayLine.words.maxOfOrNull { it.endMs - displayLine.timestampMs } ?: 0L
+            if (wordTailMs > 0L) wordTailMs else 4000L
         }
     }
     val activeDuration = remember(lineDuration) {
         (lineDuration * 0.95).toLong().coerceAtLeast(300L)
     }
 
-    // Proportional word time slicing
-    val wordData = remember(line.text, activeDuration) {
-        val words = line.text.split(" ").filter { it.isNotEmpty() }
-        if (words.isEmpty()) {
-            listOf(Triple(line.text, 0L, activeDuration))
-        } else {
-            val totalChars = line.text.length
-            var accumulated = 0L
-            words.mapIndexed { i, word ->
-                val wordLength = word.length
-                val includeSpace = i < words.size - 1
-                val charCount = if (includeSpace) wordLength + 1 else wordLength
-                val wordStart = accumulated
-                val wordDur = if (totalChars > 0) {
-                    (activeDuration * charCount.toFloat() / totalChars).toLong()
-                } else activeDuration
-                val wordEnd = wordStart + wordDur
-                accumulated += wordDur
-                Triple(word, wordStart, wordEnd)
-            }
-        }
+    // Native word/syllable timestamps when available; proportional fallback for line-only .lrc
+    val wordData = remember(displayLine, activeDuration) {
+        computeWordTimings(displayLine, activeDuration)
+    }
+
+    val effectiveTextSize = remember(textSize, line.isBackground) {
+        if (line.isBackground) (textSize * 0.82f).coerceAtLeast(13f) else textSize
     }
 
     // Relative elapsed time inside this line
@@ -112,14 +111,15 @@ fun LyricsLineRenderer(
         else -> 0.dp
     }
 
-    // Dynamic alpha by distance
-    val targetAlpha = when {
+    // Dynamic alpha by distance (slightly softer for background vocals)
+    val baseTargetAlpha = when {
         !isSynced -> 1.0f
         isActive -> 1.0f
         distanceFromCurrent == 1 -> 0.65f
         distanceFromCurrent == 2 -> 0.45f
         else -> 0.32f
     }
+    val targetAlpha = if (line.isBackground) baseTargetAlpha * 0.78f else baseTargetAlpha
     val animatedAlpha by animateFloatAsState(
         targetValue = targetAlpha,
         animationSpec = tween(durationMillis = 280),
@@ -134,13 +134,18 @@ fun LyricsLineRenderer(
         label = "lineScale"
     )
 
-    // Alignment
-    val textAlign = when (position) {
+    // Alignment (duet vocalist v2 aligns opposite when standard LEFT layout is active)
+    val effectivePosition = if (position == "LEFT" && line.agent.equals("v2", ignoreCase = true)) {
+        "RIGHT"
+    } else {
+        position
+    }
+    val textAlign = when (effectivePosition) {
         "CENTER" -> TextAlign.Center
         "RIGHT" -> TextAlign.Right
         else -> TextAlign.Left
     }
-    val horizontalArrangement = when (position) {
+    val horizontalArrangement = when (effectivePosition) {
         "CENTER" -> Arrangement.Center
         "RIGHT" -> Arrangement.End
         else -> Arrangement.Start
@@ -155,7 +160,11 @@ fun LyricsLineRenderer(
         }
         .then(if (blurRadius > 0.dp) Modifier.blur(blurRadius) else Modifier)
         .clip(RoundedCornerShape(12.dp))
-        .clickable(enabled = isSynced, onClick = onClick)
+        .combinedClickable(
+            enabled = isSynced || onLongClick != null,
+            onClick = { if (isSynced) onClick() },
+            onLongClick = onLongClick
+        )
         .padding(
             horizontal = 16.dp,
             vertical = (6 * lineSpacing.coerceIn(1.0f, 4.0f)).dp
@@ -170,6 +179,7 @@ fun LyricsLineRenderer(
     } else null
 
     Box(modifier = itemModifier) {
+        Column(modifier = Modifier.fillMaxWidth()) {
         when (animationStyle) {
             "APPLE_V2" -> {
                 // Letter-by-letter grapheme progression via BreakIterator with tight tracking
@@ -178,7 +188,7 @@ fun LyricsLineRenderer(
                     horizontalArrangement = horizontalArrangement,
                     verticalArrangement = Arrangement.spacedBy(
                         with(LocalDensity.current) {
-                            (textSize * (lineSpacing.coerceAtMost(1.3f) - 1f)).sp.toDp()
+                            (effectiveTextSize * (lineSpacing.coerceAtMost(1.3f) - 1f)).sp.toDp()
                         }
                     )
                 ) {
@@ -214,7 +224,7 @@ fun LyricsLineRenderer(
 
                             Text(
                                 text = grapheme,
-                                fontSize = textSize.sp,
+                                fontSize = effectiveTextSize.sp,
                                 color = accentColor.copy(alpha = letterAlpha),
                                 fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
                                 letterSpacing = (-0.5).sp,
@@ -224,7 +234,7 @@ fun LyricsLineRenderer(
                         if (wordIndex < wordData.size - 1) {
                             Text(
                                 text = " ",
-                                fontSize = textSize.sp,
+                                fontSize = effectiveTextSize.sp,
                                 letterSpacing = (-0.5).sp
                             )
                         }
@@ -273,9 +283,9 @@ fun LyricsLineRenderer(
                 }
                 Text(
                     text = styledText,
-                    fontSize = textSize.sp,
+                    fontSize = effectiveTextSize.sp,
                     textAlign = textAlign,
-                    lineHeight = (textSize * lineSpacing.coerceAtMost(1.3f)).sp,
+                    lineHeight = (effectiveTextSize * lineSpacing.coerceAtMost(1.3f)).sp,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -287,7 +297,7 @@ fun LyricsLineRenderer(
                     horizontalArrangement = horizontalArrangement,
                     verticalArrangement = Arrangement.spacedBy(
                         with(LocalDensity.current) {
-                            (textSize * (lineSpacing.coerceAtMost(1.3f) - 1f)).sp.toDp()
+                            (effectiveTextSize * (lineSpacing.coerceAtMost(1.3f) - 1f)).sp.toDp()
                         }
                     )
                 ) {
@@ -309,7 +319,7 @@ fun LyricsLineRenderer(
 
                         Text(
                             text = wordText,
-                            fontSize = textSize.sp,
+                            fontSize = effectiveTextSize.sp,
                             fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
                             color = accentColor.copy(alpha = if (isWordComplete || isWordActive) 1f else 0.45f),
                             style = TextStyle(
@@ -328,7 +338,7 @@ fun LyricsLineRenderer(
                             }
                         )
                         if (wordIndex < wordData.size - 1) {
-                            Text(text = " ", fontSize = textSize.sp)
+                            Text(text = " ", fontSize = effectiveTextSize.sp)
                         }
                     }
                 }
@@ -361,10 +371,10 @@ fun LyricsLineRenderer(
                 }
                 Text(
                     text = styledText,
-                    fontSize = (textSize * 1.05f).sp,
+                    fontSize = (effectiveTextSize * 1.05f).sp,
                     textAlign = textAlign,
                     letterSpacing = 0.5.sp,
-                    lineHeight = (textSize * lineSpacing.coerceAtMost(1.3f) * 1.1f).sp,
+                    lineHeight = (effectiveTextSize * lineSpacing.coerceAtMost(1.3f) * 1.1f).sp,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -410,9 +420,9 @@ fun LyricsLineRenderer(
                 }
                 Text(
                     text = styledText,
-                    fontSize = textSize.sp,
+                    fontSize = effectiveTextSize.sp,
                     textAlign = textAlign,
-                    lineHeight = (textSize * lineSpacing.coerceAtMost(1.3f)).sp,
+                    lineHeight = (effectiveTextSize * lineSpacing.coerceAtMost(1.3f)).sp,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -460,9 +470,9 @@ fun LyricsLineRenderer(
                 }
                 Text(
                     text = styledText,
-                    fontSize = textSize.sp,
+                    fontSize = effectiveTextSize.sp,
                     textAlign = textAlign,
-                    lineHeight = (textSize * lineSpacing.coerceAtMost(1.3f)).sp,
+                    lineHeight = (effectiveTextSize * lineSpacing.coerceAtMost(1.3f)).sp,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -500,9 +510,9 @@ fun LyricsLineRenderer(
                 }
                 Text(
                     text = styledText,
-                    fontSize = textSize.sp,
+                    fontSize = effectiveTextSize.sp,
                     textAlign = textAlign,
-                    lineHeight = (textSize * lineSpacing.coerceAtMost(1.3f)).sp,
+                    lineHeight = (effectiveTextSize * lineSpacing.coerceAtMost(1.3f)).sp,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -541,9 +551,9 @@ fun LyricsLineRenderer(
                 }
                 Text(
                     text = styledText,
-                    fontSize = textSize.sp,
+                    fontSize = effectiveTextSize.sp,
                     textAlign = textAlign,
-                    lineHeight = (textSize * lineSpacing.coerceAtMost(1.3f)).sp,
+                    lineHeight = (effectiveTextSize * lineSpacing.coerceAtMost(1.3f)).sp,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -551,12 +561,12 @@ fun LyricsLineRenderer(
             "NONE" -> {
                 // Instant static highlight
                 Text(
-                    text = line.text,
-                    fontSize = textSize.sp,
+                    text = displayLine.text,
+                    fontSize = effectiveTextSize.sp,
                     color = accentColor.copy(alpha = if (isActive) 1.0f else 0.40f),
                     fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
                     textAlign = textAlign,
-                    lineHeight = (textSize * lineSpacing.coerceAtMost(1.3f)).sp,
+                    lineHeight = (effectiveTextSize * lineSpacing.coerceAtMost(1.3f)).sp,
                     style = TextStyle(shadow = activeGlowShadow),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -569,7 +579,7 @@ fun LyricsLineRenderer(
                     horizontalArrangement = horizontalArrangement,
                     verticalArrangement = Arrangement.spacedBy(
                         with(LocalDensity.current) {
-                            (textSize * (lineSpacing.coerceAtMost(1.3f) - 1f)).sp.toDp()
+                            (effectiveTextSize * (lineSpacing.coerceAtMost(1.3f) - 1f)).sp.toDp()
                         }
                     )
                 ) {
@@ -587,7 +597,7 @@ fun LyricsLineRenderer(
 
                         Text(
                             text = wordText,
-                            fontSize = textSize.sp,
+                            fontSize = effectiveTextSize.sp,
                             style = TextStyle(
                                 brush = Brush.horizontalGradient(
                                     0.0f to accentColor,
@@ -596,7 +606,7 @@ fun LyricsLineRenderer(
                                     1.0f to accentColor.copy(alpha = 0.45f)
                                 ),
                                 fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Bold,
-                                lineHeight = (textSize * lineSpacing.coerceAtMost(1.3f)).sp,
+                                lineHeight = (effectiveTextSize * lineSpacing.coerceAtMost(1.3f)).sp,
                                 textAlign = textAlign,
                                 shadow = if (isActive) {
                                     Shadow(
@@ -610,14 +620,74 @@ fun LyricsLineRenderer(
                         if (index != wordData.lastIndex) {
                             Text(
                                 text = " ",
-                                fontSize = textSize.sp,
+                                fontSize = effectiveTextSize.sp,
                                 color = accentColor.copy(alpha = if (lineRelTime >= endRel) 1f else 0.45f),
-                                lineHeight = (textSize * lineSpacing.coerceAtMost(1.3f)).sp
+                                lineHeight = (effectiveTextSize * lineSpacing.coerceAtMost(1.3f)).sp
                             )
                         }
                     }
                 }
             }
         }
+
+        if (!useRomanizedAsMain && !line.romanizedText.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = line.romanizedText,
+                fontSize = (effectiveTextSize * 0.58f).coerceIn(11f, 17f).sp,
+                fontStyle = FontStyle.Italic,
+                fontWeight = FontWeight.Medium,
+                color = accentColor.copy(alpha = if (isActive) 0.78f else 0.52f),
+                textAlign = textAlign,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        if (!line.translatedText.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = line.translatedText,
+                fontSize = (effectiveTextSize * 0.60f).coerceIn(12f, 18f).sp,
+                fontWeight = FontWeight.Normal,
+                color = Color.White.copy(alpha = if (isActive) 0.86f else 0.58f),
+                textAlign = textAlign,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        }
+    }
+}
+
+internal fun computeWordTimings(
+    line: LyricLine,
+    activeDurationMs: Long
+): List<Triple<String, Long, Long>> {
+    if (line.words.isNotEmpty()) {
+        return line.words.map { w ->
+            val startRel = (w.startMs - line.timestampMs).coerceAtLeast(0L)
+            val endRel = (w.endMs - line.timestampMs).coerceAtLeast(startRel + 40L)
+            Triple(w.text, startRel, endRel)
+        }
+    }
+
+    val words = line.text.split(" ").filter { it.isNotEmpty() }
+    if (words.isEmpty()) {
+        return listOf(Triple(line.text, 0L, activeDurationMs))
+    }
+
+    val totalChars = line.text.length
+    var accumulated = 0L
+    return words.mapIndexed { i, word ->
+        val includeSpace = i < words.size - 1
+        val charCount = if (includeSpace) word.length + 1 else word.length
+        val wordStart = accumulated
+        val wordDur = if (totalChars > 0) {
+            (activeDurationMs * charCount.toFloat() / totalChars).toLong()
+        } else {
+            activeDurationMs
+        }
+        val wordEnd = wordStart + wordDur
+        accumulated += wordDur
+        Triple(word, wordStart, wordEnd)
     }
 }

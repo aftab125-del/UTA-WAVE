@@ -17,4 +17,21 @@
     <string name="repeat_mode_off">Repeat Off</string>
     <string name="repeat_mode_one">Repeat Current</string>
     <string name="repeat_mode_all">Repeat All</string>
+    <string name="widget_music_desc">Compact &amp; medium UTA-wave music player</string>
+    <string name="widget_recognizer_desc">Identify nearby music in one tap</string>
+    <string name="widget_adaptive_desc">Adaptive player with interactive up-next queue</string>
+    <string name="widget_modern_desc">Dynamic accent flow player (4x2)</string>
+    <string name="widget_square_desc">Compact glow mini card (2x2)</string>
+    <string name="widget_showcase_desc">Large showcase artwork player</string>
+    <string name="widget_slim_desc">Ultra-compact horizontal strip (4x1)</string>
+    <string name="widget_vinyl_desc">Spinning vinyl disc artwork widget</string>
+    <string name="widget_turntable_desc">Classic turntable with tonearm</string>
+    <string name="widget_vintage_desc">Warm wood &amp; brass vintage deck</string>
+    <string name="widget_playlist_desc">Player with 4-slot Quick Picks launcher</string>
+    <string name="shortcut_search_short">Search</string>
+    <string name="shortcut_search_long">Search UTA-wave catalog</string>
+    <string name="shortcut_library_short">Library</string>
+    <string name="shortcut_library_long">Open Saved Library</string>
+    <string name="shortcut_recognize_short">Recognize</string>
+    <string name="shortcut_recognize_long">Identify playing music</string>
 </resources>

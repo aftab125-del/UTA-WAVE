@@ -542,8 +542,34 @@ fun AppIconSettingsScreen(
             }
 
             // -------------------------------------------------------------
-            // 7. HERO ACTION: ADD TO HOME SCREEN
+            // 7. SYSTEM LAUNCHER ICON & HOME SCREEN PIN
             // -------------------------------------------------------------
+            if (selectedPresetId != "CUSTOM") {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = {
+                        prefs.updateSelectedIconPreset(selectedPresetId)
+                        val switched = AppIconHelper.applyLauncherAlias(context, selectedPresetId)
+                        Toast.makeText(
+                            context,
+                            if (switched) "System launcher icon switched! Launcher may refresh shortly." else "Could not switch launcher icon alias",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    },
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFF2AEC7).copy(alpha = 0.6f)),
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                ) {
+                    Text(
+                        text = "Apply System Launcher Icon",
+                        color = Color(0xFFF2AEC7),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                }
+            }
+
             Button(
                 onClick = {
                     val bmp = previewBitmap

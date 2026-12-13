@@ -552,3 +552,83 @@ fun FloatingNavBar(
         }
     }
 }
+
+@Composable
+fun DockedBottomNavBar(
+    selectedTab: Int,
+    onTabSelected: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val userPrefs = remember { UserPreferences.getInstance(context) }
+    val settings by userPrefs.settingsFlow.collectAsState()
+    val glassConfig = LocalGlassEffectConfig.current
+    val useGlass = glassConfig.isEnabledFor(GlassComponent.NAV_BAR)
+
+    val allTabs = remember {
+        listOf(
+            NavTab(0, "Home", Icons.Filled.Home, Icons.Outlined.Home),
+            NavTab(1, "Recognize", Icons.Filled.GraphicEq, Icons.Outlined.GraphicEq),
+            NavTab(2, "Library", Icons.AutoMirrored.Filled.QueueMusic, Icons.AutoMirrored.Outlined.QueueMusic),
+            NavTab(3, "Search", Icons.Filled.Search, Icons.Outlined.Search)
+        )
+    }
+
+    val barModifier = if (useGlass) {
+        Modifier
+            .fillMaxWidth()
+            .liquidGlass(config = glassConfig, shape = RoundedCornerShape(0.dp))
+    } else {
+        Modifier
+            .fillMaxWidth()
+            .background(
+                if (settings.pureBlack) Color.Black.copy(alpha = 0.96f)
+                else MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
+            )
+            .border(width = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+    }
+
+    Row(
+        modifier = modifier
+            .then(barModifier)
+            .navigationBarsPadding()
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        allTabs.forEach { tab ->
+            val isSelected = selectedTab == tab.index
+            val contentTint by animateColorAsState(
+                targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                label = "dockedTabTint"
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable { onTabSelected(tab.index) }
+                    .padding(vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Icon(
+                    imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
+                    contentDescription = tab.title,
+                    tint = contentTint,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    text = tab.title,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        fontSize = 11.sp
+                    ),
+                    color = contentTint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}

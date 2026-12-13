@@ -148,14 +148,23 @@ fun QueueSheet(
 
     val playbackManager = remember { PlaybackManager.getInstance(context) }
     val localDatabase = remember { LocalDatabase.getInstance(context) }
+    val userPrefs = remember { com.uta.wave.data.preferences.UserPreferences.getInstance(context) }
+    val settings by userPrefs.settingsFlow.collectAsState()
     val playerState by playbackManager.state.collectAsState()
     val favoritesList by localDatabase.favoritesFlow.collectAsState(initial = emptyList())
     val playlists by localDatabase.playlistsFlow.collectAsState(initial = emptyList())
     var playlistPickerTrack by remember { mutableStateOf<TrackItem?>(null) }
 
-    var isLocked by remember { mutableStateOf(false) }
+    val isLocked = settings.queueEditLocked
     var inSelectMode by remember { mutableStateOf(false) }
     val selectedIds = remember { mutableStateListOf<String>() }
+
+    LaunchedEffect(isLocked) {
+        if (isLocked && inSelectMode) {
+            inSelectMode = false
+            selectedIds.clear()
+        }
+    }
 
     // Drag and Drop State (EchoMusic 1:1 sh.calvin.reorderable engine)
     val localQueue = remember(queue) { queue.toMutableStateList() }
@@ -331,7 +340,15 @@ fun QueueSheet(
 
                             // Lock Queue toggle
                             IconButton(
-                                onClick = { isLocked = !isLocked },
+                                onClick = {
+                                    val nextLocked = !isLocked
+                                    userPrefs.updateQueueEditLocked(nextLocked)
+                                    Toast.makeText(
+                                        context,
+                                        if (nextLocked) "Queue locked" else "Queue unlocked",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                },
                                 modifier = Modifier.size(34.dp)
                             ) {
                                 Icon(
@@ -526,7 +543,13 @@ fun QueueSheet(
                             Spacer(modifier = Modifier.width(10.dp))
 
                             IconButton(
-                                onClick = { inSelectMode = true },
+                                onClick = {
+                                    if (isLocked) {
+                                        Toast.makeText(context, "Unlock queue to select items", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        inSelectMode = true
+                                    }
+                                },
                                 modifier = Modifier
                                     .size(34.dp)
                                     .clip(CircleShape)

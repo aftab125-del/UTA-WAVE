@@ -1,8 +1,8 @@
 {
-  "versionCode": 13,
-  "versionName": "1.1.11",
-  "title": "UTA-wave 1.1.11 Playlist Resurrection Fix & Shuffle Overhaul",
-  "changelog": "\u2022 Fixed playlist resurrection bug: added persistent deleted_playlists tombstone table preventing sync & backup re-creation\n\u2022 Bi-directional cloud deletion: deleting playlists locally automatically purges them remotely on YouTube Music\n\u2022 Overhauled shuffle engine: replaced artist-biased algorithm with cryptographic Fisher-Yates high-entropy shuffle\n\u2022 Smart opening track selection with recency history penalty preventing repeating opening songs\n\u2022 Adjacent-artist relaxation swaps to prevent identical consecutive tracks without frequency bias",
+  "versionCode": 14,
+  "versionName": "1.2.0",
+  "title": "UTA-wave 1.2.0 — Full Audiophile, Canvas, Ecosystem & Platform Release",
+  "changelog": "\u2022 Audiophile DSP & USB DAC: 20-band Parametric EQ, AutoEq profiles, spatial 3D/Crossfeed/Reverb/Dynamics Limiter & hi-res native USB DAC driver\n\u2022 Multi-Provider Lyrics & AI: LRCLIB, BetterLyrics, SimpMusic & KuGou waterfall, offline kuromoji/pinyin romanization, bilingual translation, Share Poster & Wiktionary word tap\n\u2022 Keyless Live Motion Canvas & Optics: Archive/Apple/Tidal/YT MV video canvases, Apple Music Full-Bleed & Artwork Box modes, enhanced AGSL Liquid Glass\n\u2022 Discovery, Podcasts & Analytics: Song DNA sonic radar, Music Flow mood mixes, full Podcasts + episode progress, Listening Stats & interactive UTA Wrapped share cards\n\u2022 Ecosystem & Continuity: Google Cast, self-hosted Navidrome/Subsonic & Jellyfin clouds, ListenBrainz scrobbling, Spotify sp_dc sync & Wave Connect (Android LAN + Windows ADB USB)\n\u2022 Android Platform & Customization: Full Android Auto tree + voice search, Android TV Leanback, 11 home-screen widgets, deep links, screen-off volume skip, dedicated :crash screen, ZIP backup + auto-schedule + CSV/M3U importer, SAF local scanner filters, Wallpaper Material You, Monochrome, DPI scaler, multi-alias launcher icons, Searchable Settings & Service Uptime monitor",
   "downloadUrl": "https://raw.githubusercontent.com/aftab125-del/UTA-WAVE/main/app-latest.apk",
   "mandatory": false
 }

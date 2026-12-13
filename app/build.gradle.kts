@@ -11,8 +11,8 @@ android {
         applicationId = "com.uta.wave"
         minSdk = 26
         targetSdk = 36
-        versionCode = 13
-        versionName = "1.1.11"
+        versionCode = 14
+        versionName = "1.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -36,6 +36,11 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += "META-INF/CONTRIBUTORS.md"
+            excludes += "META-INF/LICENSE.md"
+            excludes += "META-INF/NOTICE.md"
+            excludes += "META-INF/INDEX.LIST"
+            excludes += "META-INF/DEPENDENCIES"
         }
     }
 }
@@ -53,6 +58,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.work.runtime.ktx)
 
     // Jetpack Compose UI & Material 3
     implementation(libs.androidx.compose.ui)
@@ -63,6 +69,9 @@ dependencies {
 
     // Media3 (ExoPlayer + MediaSession)
     implementation(libs.media3.exoplayer)
+    implementation(libs.media3.exoplayer.hls)
+    implementation(libs.media3.okhttp)
+    implementation(libs.media3.cronet)
     implementation(libs.media3.session)
     implementation(libs.media3.ui)
 
@@ -74,13 +83,27 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.coil.compose)
     implementation(libs.androidx.palette)
+    implementation(libs.play.services.cronet)
+    implementation(libs.androidx.mediarouter)
+    implementation(libs.play.services.cast.framework)
+    implementation(libs.newpipeextractor) {
+        exclude(group = "com.google.protobuf", module = "protobuf-java")
+    }
+    implementation(libs.quickjs.android)
+    implementation(libs.kuromoji.ipadic)
+    implementation(libs.tinypinyin)
+
+    // MediaRouter pulls older transitive Fragment deps unless aligned to 1.8.x for ActivityResult lint
+    implementation("androidx.fragment:fragment:1.8.6")
 
     // Reorderable Drag and Drop
     implementation("sh.calvin.reorderable:reorderable:3.1.0")
 
-    // Multiplatform Core & Audio modules
+    // Multiplatform Core, Audio, and USB DAC modules
     implementation(project(":core"))
     implementation(project(":audio"))
+    implementation(project(":usbaudio"))
 
     testImplementation(libs.junit)
+    testImplementation("org.json:json:20240303")
 }

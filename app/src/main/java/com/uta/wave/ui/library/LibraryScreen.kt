@@ -11,6 +11,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +35,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.TrendingDown
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
+import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddLink
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -40,6 +45,7 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
@@ -49,15 +55,14 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material.icons.filled.TrendingDown
-import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Cast
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.TrendingUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -139,6 +144,8 @@ fun LibraryScreen(
     onOpenDiagnostics: () -> Unit = {},
     onOpenAccount: () -> Unit = {},
     onOpenListeningSummary: () -> Unit = {},
+    onOpenPodcasts: () -> Unit = {},
+    onOpenCloudLibraries: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -151,12 +158,16 @@ fun LibraryScreen(
     val downloadManager = remember { AudioDownloadManager.getInstance(context) }
 
     val downloadedTracks by localDatabase.downloadsFlow.collectAsState(initial = emptyList())
+    val recentHistory by localDatabase.historyFlow.collectAsState(initial = emptyList())
 
     // Navigation states within Library tab
     var selectedPlaylist by remember { mutableStateOf<PlaylistRecord?>(null) }
     var showSpotifyImport by remember { mutableStateOf(false) }
     var selectedCategoryView by remember { mutableStateOf<String?>(null) }
     var selectedTrackMenu by remember { mutableStateOf<TrackItem?>(null) }
+    var categorySortMode by remember { mutableStateOf("DEFAULT") }
+    var categorySelectionMode by remember { mutableStateOf(false) }
+    var categorySelectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     // Data for feature cards
     var top50Tracks by remember { mutableStateOf<List<TrackItem>>(emptyList()) }
@@ -214,8 +225,13 @@ fun LibraryScreen(
     BackHandler(enabled = selectedPlaylist != null) {
         selectedPlaylist = null
     }
-    BackHandler(enabled = selectedCategoryView != null) {
+    BackHandler(enabled = categorySelectionMode) {
+        categorySelectionMode = false
+        categorySelectedIds = emptySet()
+    }
+    BackHandler(enabled = selectedCategoryView != null && !categorySelectionMode) {
         selectedCategoryView = null
+        categorySortMode = "DEFAULT"
     }
     BackHandler(enabled = showAiStudio) {
         showAiStudio = false
@@ -255,14 +271,22 @@ fun LibraryScreen(
     // Active Category List View (e.g., Liked, Downloaded, Cached, Top 50, Bottom 50, Local)
     if (selectedCategoryView != null) {
         val categoryName = selectedCategoryView!!
-        val activeTracks = when (categoryName) {
+        val rawCategoryTracks = when (categoryName) {
             "Liked" -> favoritesList
             "Downloaded" -> downloadedTracks
-            "Cached" -> allLibraryTracks.take(30)
+            "Cached" -> (allLibraryTracks + recentHistory).distinctBy { it.id }.take(60)
             "My top 50" -> if (top50Tracks.isNotEmpty()) top50Tracks else favoritesList.take(50)
             "My bottom 50" -> if (bottom50Tracks.isNotEmpty()) bottom50Tracks else favoritesList.reversed().take(50)
             "Local" -> localTracks
             else -> emptyList()
+        }
+        val activeTracks = remember(rawCategoryTracks, categorySortMode) {
+            when (categorySortMode) {
+                "TITLE" -> rawCategoryTracks.sortedBy { it.title.lowercase() }
+                "ARTIST" -> rawCategoryTracks.sortedBy { it.artist.lowercase() }
+                "LONGEST" -> rawCategoryTracks.sortedByDescending { it.durationSeconds }
+                else -> rawCategoryTracks
+            }
         }
 
         Box(
@@ -283,7 +307,12 @@ fun LibraryScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { selectedCategoryView = null }) {
+                            IconButton(onClick = {
+                                categorySelectionMode = false
+                                categorySelectedIds = emptySet()
+                                categorySortMode = "DEFAULT"
+                                selectedCategoryView = null
+                            }) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                     contentDescription = "Back",
@@ -303,10 +332,30 @@ fun LibraryScreen(
                         }
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (activeTracks.isNotEmpty()) {
+                                IconButton(
+                                    onClick = {
+                                        if (categorySelectionMode) {
+                                            categorySelectionMode = false
+                                            categorySelectedIds = emptySet()
+                                        } else {
+                                            categorySelectionMode = true
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        Icons.Default.Checklist,
+                                        contentDescription = "Batch Select",
+                                        tint = if (categorySelectionMode) BlushRose else TextSecondary,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                }
+                            }
                             if (categoryName == "Local") {
                                 IconButton(
                                     onClick = {
-                                        if (!hasStoragePermission) {
+                                        val safConfigured = com.uta.wave.data.preferences.UserPreferences.getInstance(context).getLocalScanFilterConfig().includedFolders.isNotEmpty()
+                                        if (!hasStoragePermission && !safConfigured) {
                                             permissionLauncher.launch(LocalMediaScanner.getRequiredPermission())
                                         } else {
                                             scope.launch {
@@ -337,6 +386,36 @@ fun LibraryScreen(
                     }
                 }
 
+                if (activeTracks.isNotEmpty()) {
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf("DEFAULT" to "Default", "TITLE" to "Title", "ARTIST" to "Artist", "LONGEST" to "Longest").forEach { (key, label) ->
+                                val selected = categorySortMode == key
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(if (selected) BlushRose else Color(0xFF211827))
+                                        .clickable { categorySortMode = key }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = if (selected) DarkBlushText else TextSecondary,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (categoryName == "Cached") {
                     item {
                         Row(
@@ -347,13 +426,18 @@ fun LibraryScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Stream Cache: ${(allLibraryTracks.size * 3.8).toInt()} MB",
+                                text = "${activeTracks.size} cached tracks • ${(allLibraryTracks.size * 3.8).toInt()} MB est.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextMuted
                             )
                             TextButton(
                                 onClick = {
-                                    Toast.makeText(context, "Stream cache cleaned", Toast.LENGTH_SHORT).show()
+                                    scope.launch {
+                                        java.io.File(context.cacheDir, "automotive_artwork").deleteRecursively()
+                                        java.io.File(context.cacheDir, "beats").deleteRecursively()
+                                        java.io.File(context.cacheDir, "image_cache").deleteRecursively()
+                                        Toast.makeText(context, "Stream & media caches cleaned", Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                             ) {
                                 Text("Clear Cache", color = Color(0xFFEF5350), fontSize = 12.sp)
@@ -362,7 +446,7 @@ fun LibraryScreen(
                     }
                 }
 
-                if (categoryName == "Local" && !hasStoragePermission) {
+                if (categoryName == "Local" && !hasStoragePermission && activeTracks.isEmpty()) {
                     item {
                         Column(
                             modifier = Modifier
@@ -380,7 +464,7 @@ fun LibraryScreen(
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                "Grant access to your device's audio files to discover and play your local MP3s and add them to playlists.",
+                                "Grant storage permission or configure custom SAF folders under Settings -> Storage.",
                                 color = TextSecondary,
                                 fontSize = 13.sp,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -408,17 +492,114 @@ fun LibraryScreen(
                     }
                 } else {
                     items(activeTracks) { track ->
+                        val checked = track.id in categorySelectedIds
                         TrackRow(
                             track = track,
                             isCurrent = track.id == currentTrackId,
                             isPlaying = isPlaying && track.id == currentTrackId,
                             isFavorite = favoritesList.any { it.id == track.id },
-                            onTrackClick = { onPlayTrack(track, activeTracks) },
+                            selectionMode = categorySelectionMode,
+                            isSelected = checked,
+                            onTrackClick = {
+                                if (categorySelectionMode) {
+                                    categorySelectedIds = if (checked) {
+                                        categorySelectedIds - track.id
+                                    } else {
+                                        categorySelectedIds + track.id
+                                    }
+                                } else {
+                                    onPlayTrack(track, activeTracks)
+                                }
+                            },
+                            onLongClick = {
+                                categorySelectionMode = true
+                                categorySelectedIds = categorySelectedIds + track.id
+                            },
                             onToggleFavorite = { onToggleFavorite(track) },
                             onMoreClick = { selectedTrackMenu = track }
                         )
                     }
                 }
+            }
+
+            if (categorySelectionMode) {
+                val selectedTracks = remember(activeTracks, categorySelectedIds) {
+                    activeTracks.filter { it.id in categorySelectedIds }
+                }
+                val canRemove = categoryName == "Liked" || categoryName == "Downloaded"
+                com.uta.wave.ui.components.SelectionSongsMenu(
+                    selectedCount = selectedTracks.size,
+                    totalCount = activeTracks.size,
+                    playlists = playlists,
+                    canRemoveFromCurrent = canRemove,
+                    onSelectAllToggle = {
+                        categorySelectedIds = if (categorySelectedIds.size >= activeTracks.size && activeTracks.isNotEmpty()) {
+                            emptySet()
+                        } else {
+                            activeTracks.map { it.id }.toSet()
+                        }
+                    },
+                    onPlaySelected = {
+                        if (selectedTracks.isNotEmpty()) {
+                            onPlayTrack(selectedTracks.first(), selectedTracks)
+                            categorySelectionMode = false
+                            categorySelectedIds = emptySet()
+                        }
+                    },
+                    onPlayNextSelected = {
+                        selectedTracks.asReversed().forEach { playbackManager.addToQueue(it, insertNext = true) }
+                        Toast.makeText(context, "Added ${selectedTracks.size} to play next", Toast.LENGTH_SHORT).show()
+                        categorySelectionMode = false
+                        categorySelectedIds = emptySet()
+                    },
+                    onAddToQueueSelected = {
+                        selectedTracks.forEach { playbackManager.addToQueue(it, insertNext = false) }
+                        Toast.makeText(context, "Queued ${selectedTracks.size} tracks", Toast.LENGTH_SHORT).show()
+                        categorySelectionMode = false
+                        categorySelectedIds = emptySet()
+                    },
+                    onAddToPlaylist = { targetPl ->
+                        scope.launch {
+                            localDatabase.addTracksToPlaylist(targetPl.id, selectedTracks)
+                            Toast.makeText(context, "Added ${selectedTracks.size} to ${targetPl.name}", Toast.LENGTH_SHORT).show()
+                            categorySelectionMode = false
+                            categorySelectedIds = emptySet()
+                        }
+                    },
+                    onDownloadSelected = {
+                        downloadManager.downloadTracks(selectedTracks)
+                        Toast.makeText(context, "Downloading ${selectedTracks.size} tracks", Toast.LENGTH_SHORT).show()
+                        categorySelectionMode = false
+                        categorySelectedIds = emptySet()
+                    },
+                    onLikeSelected = {
+                        scope.launch {
+                            localDatabase.addFavorites(selectedTracks)
+                            Toast.makeText(context, "Liked ${selectedTracks.size} tracks", Toast.LENGTH_SHORT).show()
+                            categorySelectionMode = false
+                            categorySelectedIds = emptySet()
+                        }
+                    },
+                    onRemoveSelected = {
+                        scope.launch {
+                            if (categoryName == "Liked") {
+                                selectedTracks.forEach { if (favoritesList.any { f -> f.id == it.id }) localDatabase.toggleFavorite(it) }
+                            } else if (categoryName == "Downloaded") {
+                                selectedTracks.forEach { localDatabase.deleteDownload(it.id) }
+                            }
+                            Toast.makeText(context, "Removed ${selectedTracks.size} from $categoryName", Toast.LENGTH_SHORT).show()
+                            categorySelectionMode = false
+                            categorySelectedIds = emptySet()
+                        }
+                    },
+                    onDismiss = {
+                        categorySelectionMode = false
+                        categorySelectedIds = emptySet()
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 86.dp)
+                )
             }
 
             selectedTrackMenu?.let { menuTrack ->
@@ -446,9 +627,11 @@ fun LibraryScreen(
         QuickFeatureCard("Liked", "Liked", Icons.Default.Favorite, "${favoritesList.size}"),
         QuickFeatureCard("Downloaded", "Downloaded", Icons.Default.CheckCircle, "${downloadedTracks.size}"),
         QuickFeatureCard("Cached", "Cached", Icons.Default.Sync, "${allLibraryTracks.size}"),
-        QuickFeatureCard("My top 50", "My top 50", Icons.Default.TrendingUp, "${top50Tracks.size}"),
-        QuickFeatureCard("My bottom 50", "My bottom 50", Icons.Default.TrendingDown, "${bottom50Tracks.size}"),
-        QuickFeatureCard("Local", "Local", Icons.Default.Folder, "${localTracks.size}")
+        QuickFeatureCard("My top 50", "My top 50", Icons.AutoMirrored.Filled.TrendingUp, "${top50Tracks.size}"),
+        QuickFeatureCard("My bottom 50", "My bottom 50", Icons.AutoMirrored.Filled.TrendingDown, "${bottom50Tracks.size}"),
+        QuickFeatureCard("Local", "Local", Icons.Default.Folder, "${localTracks.size}"),
+        QuickFeatureCard("Podcasts", "Podcasts", Icons.Default.Podcasts, "Shows"),
+        QuickFeatureCard("Cloud", "Cloud", Icons.Default.Cloud, "Servers")
     )
 
     Box(
@@ -488,8 +671,8 @@ fun LibraryScreen(
                         IconButton(onClick = onOpenListeningSummary) {
                             Icon(Icons.Outlined.History, contentDescription = "Listening Summary & History", tint = TextSecondary, modifier = Modifier.size(22.dp))
                         }
-                        IconButton(onClick = {}) {
-                            Icon(Icons.Outlined.TrendingUp, contentDescription = "Stats", tint = TextSecondary, modifier = Modifier.size(22.dp))
+                        IconButton(onClick = onOpenListeningSummary) {
+                            Icon(Icons.AutoMirrored.Outlined.TrendingUp, contentDescription = "Listening Stats & Wrapped", tint = TextSecondary, modifier = Modifier.size(22.dp))
                         }
                         IconButton(onClick = {}) {
                             Icon(Icons.Outlined.Cast, contentDescription = "Cast", tint = TextSecondary, modifier = Modifier.size(22.dp))
@@ -628,7 +811,13 @@ fun LibraryScreen(
                                         .background(Color(0xFF1E1624))
                                         .border(1.dp, CardBorder.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
                                         .clickable {
-                                            selectedCategoryView = card.id
+                                            if (card.id == "Podcasts") {
+                                                onOpenPodcasts()
+                                            } else if (card.id == "Cloud") {
+                                                onOpenCloudLibraries()
+                                            } else {
+                                                selectedCategoryView = card.id
+                                            }
                                         }
                                         .padding(horizontal = 14.dp),
                                     verticalAlignment = Alignment.CenterVertically

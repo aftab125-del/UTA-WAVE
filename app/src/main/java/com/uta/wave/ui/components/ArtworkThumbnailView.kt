@@ -194,7 +194,9 @@ fun ArtworkThumbnailView(
                     primaryUrl = canvasArtwork?.preferredAnimationUrl,
                     fallbackUrl = canvasArtwork?.videoUrl,
                     isPlaying = isPlaying,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
+                    clipStartMs = canvasArtwork?.clipStartMs,
+                    clipEndMs = canvasArtwork?.clipEndMs
                 )
             }
 

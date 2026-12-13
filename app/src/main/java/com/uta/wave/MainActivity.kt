@@ -1,14 +1,17 @@
 package com.uta.wave
 
 import android.Manifest
+import android.app.UiModeManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -21,15 +24,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import com.uta.wave.data.preferences.UserPreferences
-import com.uta.wave.player.WaveMediaService
 import com.uta.wave.player.AppLogger
-import com.uta.wave.quicksettings.MusicRecognizerTileService
+import com.uta.wave.player.PlaybackManager
+import com.uta.wave.player.WaveMediaService
 import com.uta.wave.ui.WaveApp
 import com.uta.wave.ui.theme.UtaWaveTheme
+import com.uta.wave.util.DeepLinkRouter
 
 class MainActivity : ComponentActivity() {
 
     private var requestedTab by mutableStateOf<Int?>(null)
+    private var pendingDeepLink by mutableStateOf<DeepLinkRouter.DeepLinkTarget?>(null)
     private var isServiceBound = false
 
     private val notificationPermissionLauncher = registerForActivityResult(
@@ -72,11 +77,14 @@ class MainActivity : ComponentActivity() {
             AppLogger.e("Failed to pre-start WaveMediaService", e)
         }
 
-        if (intent?.getBooleanExtra(MusicRecognizerTileService.EXTRA_OPEN_RECOGNIZE, false) == true ||
-            intent?.action == MusicRecognizerTileService.ACTION_RECOGNIZE_MUSIC
-        ) {
-            requestedTab = 1
-        }
+        // Schedule periodic background podcast new-episode checks & scheduled local ZIP backups
+        com.uta.wave.data.podcast.NewEpisodesWorker.schedule(applicationContext)
+        com.uta.wave.data.backup.AutoBackupWorker.schedule(
+            applicationContext,
+            UserPreferences.getInstance(applicationContext).currentSettings.autoBackupSchedule
+        )
+
+        applyIncomingIntent(intent)
 
         setContent {
             val userPrefs = remember { UserPreferences.getInstance(applicationContext) }
@@ -122,10 +130,17 @@ class MainActivity : ComponentActivity() {
                 pureBlack = settings.pureBlack,
                 accentColorHex = settings.accentColorHex,
                 isDynamicPalette = settings.isDynamicPalette,
+                isMonochrome = settings.isMonochrome,
                 selectedFont = settings.selectedFont,
-                customFontPath = settings.customFontPath
+                customFontPath = settings.customFontPath,
+                densityScale = settings.densityScaleFactor,
+                fontScale = settings.fontScale
             ) {
-                WaveApp(initialTab = requestedTab ?: 0)
+                WaveApp(
+                    initialTab = requestedTab ?: 0,
+                    deepLinkTarget = pendingDeepLink,
+                    onDeepLinkConsumed = { pendingDeepLink = null }
+                )
             }
         }
     }
@@ -158,10 +173,57 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.getBooleanExtra(MusicRecognizerTileService.EXTRA_OPEN_RECOGNIZE, false) ||
-            intent.action == MusicRecognizerTileService.ACTION_RECOGNIZE_MUSIC
-        ) {
-            requestedTab = 1
+        applyIncomingIntent(intent)
+    }
+
+    private fun applyIncomingIntent(incoming: Intent?) {
+        val target = DeepLinkRouter.resolveIntent(incoming) ?: return
+        if (target is DeepLinkRouter.DeepLinkTarget.Tab) {
+            requestedTab = target.tabIndex
         }
+        pendingDeepLink = target
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val pm = PlaybackManager.getInstance(applicationContext)
+        when (keyCode) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                pm.togglePlayPause()
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                if (!pm.state.value.isPlaying) pm.togglePlayPause()
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                if (pm.state.value.isPlaying) pm.togglePlayPause()
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                pm.next()
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                pm.previous()
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                val cur = pm.state.value.positionMs
+                pm.seekTo((cur + 10_000L).coerceAtMost(pm.state.value.durationMs.coerceAtLeast(cur + 10_000L)))
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                val cur = pm.state.value.positionMs
+                pm.seekTo((cur - 10_000L).coerceAtLeast(0L))
+                return true
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    fun isTelevisionDevice(): Boolean {
+        val uiMode = getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+        return uiMode?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+            packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
     }
 }

@@ -1,9 +1,12 @@
 package com.uta.wave.ui.theme
 
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -13,6 +16,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import com.uta.wave.ui.components.GlassBackgroundBrush
 import com.uta.wave.ui.components.GlassBorderBrush
@@ -38,10 +43,14 @@ fun UtaWaveTheme(
     pureBlack: Boolean = false,
     accentColorHex: String = "#F2AEC7",
     isDynamicPalette: Boolean = true,
+    isMonochrome: Boolean = false,
     selectedFont: String = "SYSTEM",
     customFontPath: String? = null,
+    densityScale: Float = 1.0f,
+    fontScale: Float = 1.0f,
     content: @Composable () -> Unit
 ) {
+    val context = LocalContext.current
     val systemInDark = isSystemInDarkTheme()
     val isDark = when (darkMode) {
         "ON" -> true
@@ -64,27 +73,28 @@ fun UtaWaveTheme(
         getTypography(brandFont = brandFont, plainFont = brandFont)
     }
 
+    val useWallpaperDynamic = isDynamicPalette && !isMonochrome && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
     // Synchronously update the global theme state so all screens immediately reflect changes
-    val colorScheme = remember(isDark, pureBlack, primaryAccent) {
-        if (isDark) {
+    val colorScheme = remember(isDark, pureBlack, primaryAccent, isMonochrome, useWallpaperDynamic, context) {
+        val baseScheme = if (useWallpaperDynamic) {
+            val dynamic = if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            if (isDark && pureBlack) {
+                dynamic.copy(
+                    background = Color.Black,
+                    surface = Color.Black,
+                    surfaceVariant = Color(0xFF121212),
+                    surfaceContainer = Color(0xFF0A0A0A),
+                    surfaceContainerHigh = Color(0xFF181818),
+                    surfaceContainerLow = Color(0xFF050505),
+                    outline = Color(0xFF262626),
+                    outlineVariant = Color(0xFF1E1E1E)
+                )
+            } else {
+                dynamic
+            }
+        } else if (isDark) {
             if (pureBlack) {
-                // AMOLED Pure Black Scheme (000000 true black for OLED battery efficiency)
-                ObsidianBackground = Color.Black
-                SurfaceDark = Color.Black
-                SurfaceElevated = Color(0xFF121212)
-                SurfaceContainerHigh = Color(0xFF181818)
-                CardBorder = Color(0xFF262626)
-                TextPrimary = Color(0xFFF8F4F9)
-                TextSecondary = Color(0xFFB0A4B5)
-                TextMuted = Color(0xFF7A6F7F)
-
-                GlassBackgroundBrush = Brush.verticalGradient(
-                    listOf(Color(0xFF0A0A0A), Color(0xFF000000))
-                )
-                GlassBorderBrush = Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.15f), Color.White.copy(alpha = 0.05f))
-                )
-
                 darkColorScheme(
                     primary = primaryAccent,
                     secondary = primaryAccent.copy(alpha = 0.85f),
@@ -104,23 +114,6 @@ fun UtaWaveTheme(
                     outlineVariant = Color(0xFF1E1E1E)
                 )
             } else {
-                // Obsidian / Charcoal Dark Scheme
-                ObsidianBackground = Color(0xFF0F0B12)
-                SurfaceDark = Color(0xFF18131E)
-                SurfaceElevated = Color(0xFF231C2A)
-                SurfaceContainerHigh = Color(0xFF2C2333)
-                CardBorder = Color(0xFF382D42)
-                TextPrimary = Color(0xFFF8F4F9)
-                TextSecondary = Color(0xFFC7B8CC)
-                TextMuted = Color(0xFF8E7D96)
-
-                GlassBackgroundBrush = Brush.verticalGradient(
-                    listOf(Color(0xD922182B), Color(0xBF140D1C))
-                )
-                GlassBorderBrush = Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.05f))
-                )
-
                 darkColorScheme(
                     primary = primaryAccent,
                     secondary = SoftViolet,
@@ -141,23 +134,6 @@ fun UtaWaveTheme(
                 )
             }
         } else {
-            // Elegant Light Theme Scheme
-            ObsidianBackground = Color(0xFFFAF7FA)
-            SurfaceDark = Color(0xFFFFFFFF)
-            SurfaceElevated = Color(0xFFF3EDF5)
-            SurfaceContainerHigh = Color(0xFFE8DFEB)
-            CardBorder = Color(0xFFD6CBD8)
-            TextPrimary = Color(0xFF1E1A22)
-            TextSecondary = Color(0xFF4C4452)
-            TextMuted = Color(0xFF7E7385)
-
-            GlassBackgroundBrush = Brush.verticalGradient(
-                listOf(Color(0xF5FFFFFF), Color(0xEEF2EDF5))
-            )
-            GlassBorderBrush = Brush.verticalGradient(
-                listOf(Color.Black.copy(alpha = 0.12f), Color.Black.copy(alpha = 0.05f))
-            )
-
             lightColorScheme(
                 primary = primaryAccent,
                 secondary = primaryAccent.copy(alpha = 0.85f),
@@ -177,26 +153,113 @@ fun UtaWaveTheme(
                 outlineVariant = Color(0xFFE2D9E6)
             )
         }
+
+        val resolved = if (isMonochrome) baseScheme.toMonochromeScheme(isDark, pureBlack) else baseScheme
+
+        ObsidianBackground = resolved.background
+        SurfaceDark = resolved.surface
+        SurfaceElevated = resolved.surfaceVariant
+        SurfaceContainerHigh = resolved.surfaceContainerHigh
+        CardBorder = resolved.outline
+        TextPrimary = resolved.onBackground
+        TextSecondary = resolved.onSurfaceVariant
+        TextMuted = resolved.onSurfaceVariant.copy(alpha = 0.72f)
+
+        GlassBackgroundBrush = if (isDark) {
+            Brush.verticalGradient(
+                listOf(
+                    resolved.surfaceVariant.copy(alpha = 0.86f),
+                    resolved.background.copy(alpha = 0.80f)
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                listOf(
+                    resolved.surface.copy(alpha = 0.96f),
+                    resolved.surfaceVariant.copy(alpha = 0.92f)
+                )
+            )
+        }
+        GlassBorderBrush = if (isDark) {
+            Brush.verticalGradient(
+                listOf(Color.White.copy(alpha = if (pureBlack) 0.15f else 0.22f), Color.White.copy(alpha = 0.05f))
+            )
+        } else {
+            Brush.verticalGradient(
+                listOf(Color.Black.copy(alpha = 0.12f), Color.Black.copy(alpha = 0.05f))
+            )
+        }
+
+        resolved
     }
 
-    ElectricViolet = primaryAccent
-    SoftViolet = primaryAccent.copy(alpha = 0.85f)
-    DeepViolet = primaryAccent.copy(alpha = 0.65f)
-    AccentPink = primaryAccent
-    BlushRose = primaryAccent
+    ElectricViolet = colorScheme.primary
+    SoftViolet = colorScheme.secondary
+    DeepViolet = colorScheme.tertiary
+    AccentPink = colorScheme.primary
+    BlushRose = colorScheme.primary
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = typography
-    ) {
-        // App-wide font family provider: every single Text(...) across all screens inherits brandFont
-        CompositionLocalProvider(
-            androidx.compose.material3.LocalTextStyle provides MaterialTheme.typography.bodyLarge.copy(
-                fontFamily = brandFont,
-                color = TextPrimary
-            )
+    ProvideScaledDensity(densityScale = densityScale, fontScale = fontScale) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = typography
         ) {
-            content()
+            // App-wide font family provider: every single Text(...) across all screens inherits brandFont
+            CompositionLocalProvider(
+                androidx.compose.material3.LocalTextStyle provides MaterialTheme.typography.bodyLarge.copy(
+                    fontFamily = brandFont,
+                    color = TextPrimary
+                )
+            ) {
+                content()
+            }
         }
     }
+}
+
+private fun Color.toGrayscale(): Color = Color(ThemePolicy.toGrayscaleArgb(this.toArgb()))
+
+private fun ColorScheme.toMonochromeScheme(isDark: Boolean, pureBlack: Boolean): ColorScheme {
+    val monoPrimary = if (isDark) Color(0xFFE5E5E5) else Color(0xFF1F1F1F)
+    val monoOnPrimary = if (isDark) Color(0xFF111111) else Color.White
+    val bg = when {
+        isDark && pureBlack -> Color.Black
+        isDark -> Color(0xFF0E0E0E)
+        else -> Color(0xFFF6F6F6)
+    }
+    val surf = when {
+        isDark && pureBlack -> Color.Black
+        isDark -> Color(0xFF161616)
+        else -> Color.White
+    }
+    val surfVar = when {
+        isDark && pureBlack -> Color(0xFF121212)
+        isDark -> Color(0xFF222222)
+        else -> Color(0xFFEBEBEB)
+    }
+    val surfHigh = when {
+        isDark && pureBlack -> Color(0xFF181818)
+        isDark -> Color(0xFF2B2B2B)
+        else -> Color(0xFFE0E0E0)
+    }
+    return copy(
+        primary = monoPrimary,
+        onPrimary = monoOnPrimary,
+        primaryContainer = monoPrimary.toGrayscale().copy(alpha = 0.18f),
+        onPrimaryContainer = if (isDark) Color.White else Color.Black,
+        secondary = Color(0xFFBDBDBD).let { if (isDark) it else Color(0xFF424242) },
+        onSecondary = monoOnPrimary,
+        tertiary = Color(0xFF8C8C8C),
+        background = bg,
+        onBackground = if (isDark) Color(0xFFF2F2F2) else Color(0xFF141414),
+        surface = surf,
+        onSurface = if (isDark) Color(0xFFF2F2F2) else Color(0xFF141414),
+        surfaceVariant = surfVar,
+        onSurfaceVariant = if (isDark) Color(0xFFB8B8B8) else Color(0xFF4A4A4A),
+        surfaceContainer = surf,
+        surfaceContainerHigh = surfHigh,
+        surfaceContainerLow = bg,
+        outline = if (isDark) Color(0xFF333333) else Color(0xFFC8C8C8),
+        outlineVariant = if (isDark) Color(0xFF242424) else Color(0xFFDADADA)
+    )
 }

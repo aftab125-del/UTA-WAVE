@@ -57,6 +57,12 @@ import com.uta.wave.desktop.audio.NextTrackCandidate
 import com.uta.wave.desktop.data.DesktopDatabase
 import com.uta.wave.desktop.data.DesktopMusicService
 import com.uta.wave.desktop.data.DesktopPlaylist
+import com.uta.wave.core.connect.ConnectControlRequest
+import com.uta.wave.core.connect.ConnectHandoffRequest
+import com.uta.wave.core.connect.ConnectPeerState
+import com.uta.wave.core.connect.ConnectTrackDto
+import com.uta.wave.desktop.connect.DesktopConnectManager
+import com.uta.wave.desktop.connect.DesktopPlaybackConnectBridge
 import com.uta.wave.desktop.ui.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -98,6 +104,7 @@ fun main() {
     val accountManager = remember { DesktopAccountManager.getInstance() }
     val database = remember { DesktopDatabase.getInstance() }
     val smtcManager = remember { WindowsSmtcManager() }
+    val connectManager = remember { DesktopConnectManager.getInstance() }
 
     val playbackState by audioEngine.state.collectAsState()
     val userProfile by accountManager.profile.collectAsState()
@@ -329,7 +336,7 @@ fun main() {
         statusMessage = "Upcoming queue cleared."
     }
 
-    fun playTrack(track: TrackItem) {
+    fun playTrack(track: TrackItem, startPositionMs: Long = 0L, playImmediately: Boolean = true) {
         statusMessage = "Resolving audio stream for \"${track.title}\"..."
         scope.launch {
             try {
@@ -341,8 +348,13 @@ fun main() {
                         title = track.title,
                         artist = track.artist,
                         artworkUrl = track.artworkUrl,
-                        streamUrl = streamUrl
+                        streamUrl = streamUrl,
+                        startPositionMs = startPositionMs
                     )
+                    if (!playImmediately) {
+                        kotlinx.coroutines.delay(250L)
+                        audioEngine.pause()
+                    }
                 } else {
                     statusMessage = "Could not resolve audio stream for \"${track.title}\"."
                 }
@@ -570,6 +582,109 @@ fun main() {
         smtcManager.updateSmtcPlaybackState(playbackState)
     }
 
+    LaunchedEffect(Unit) {
+        connectManager.attachPlaybackBridge(object : DesktopPlaybackConnectBridge {
+            override fun captureLocalState(): ConnectPeerState {
+                val st = audioEngine.state.value
+                val q = activeQueue.map {
+                    ConnectTrackDto(
+                        videoId = it.videoId,
+                        title = it.title,
+                        artist = it.artist,
+                        album = it.album,
+                        artworkUrl = it.artworkUrl,
+                        durationSec = it.durationSeconds
+                    )
+                }
+                val curTrack = activeQueue.getOrNull(currentQueueIndex) ?: st.videoId?.let { vid ->
+                    TrackItem(
+                        id = vid,
+                        videoId = vid,
+                        title = st.title,
+                        artist = st.artist,
+                        artworkUrl = st.artworkUrl.orEmpty()
+                    )
+                }
+                return ConnectPeerState(
+                    deviceId = connectManager.deviceId,
+                    deviceName = connectManager.deviceName,
+                    platform = "desktop",
+                    playing = st.isPlaying,
+                    volume = st.volume,
+                    positionMs = st.positionMs,
+                    durationMs = st.durationMs,
+                    current = curTrack?.let {
+                        ConnectTrackDto(
+                            videoId = it.videoId,
+                            title = it.title,
+                            artist = it.artist,
+                            album = it.album,
+                            artworkUrl = it.artworkUrl,
+                            durationSec = it.durationSeconds
+                        )
+                    },
+                    queue = q,
+                    index = currentQueueIndex.coerceAtLeast(0),
+                    shuffle = isShuffle,
+                    repeat = when (repeatMode) {
+                        DesktopRepeatMode.ONE -> "one"
+                        DesktopRepeatMode.ALL -> "all"
+                        DesktopRepeatMode.OFF -> "off"
+                    }
+                )
+            }
+
+            override fun onRemoteControl(req: ConnectControlRequest): ConnectPeerState {
+                scope.launch(Dispatchers.Main) {
+                    when (req.action) {
+                        "play" -> audioEngine.play()
+                        "pause" -> audioEngine.pause()
+                        "toggle" -> if (audioEngine.state.value.isPlaying) audioEngine.pause() else audioEngine.play()
+                        "seek" -> req.positionMs?.let { audioEngine.seekTo(it) }
+                        "next" -> if (currentQueueIndex + 1 < activeQueue.size) playQueueTrack(currentQueueIndex + 1)
+                        "previous" -> if (currentQueueIndex > 0) playQueueTrack(currentQueueIndex - 1) else audioEngine.seekTo(0L)
+                        "volume" -> req.volume?.let { audioEngine.setVolume(it.coerceIn(0f, 1f)) }
+                        "play_index" -> req.index?.let { if (it in activeQueue.indices) playQueueTrack(it) }
+                        "shuffle" -> req.shuffle?.let { desired -> if (desired != isShuffle) toggleShuffle() }
+                        "repeat" -> req.repeat?.let { r ->
+                            repeatMode = when (r.lowercase()) {
+                                "one" -> DesktopRepeatMode.ONE
+                                "all" -> DesktopRepeatMode.ALL
+                                else -> DesktopRepeatMode.OFF
+                            }
+                        }
+                    }
+                }
+                return captureLocalState()
+            }
+
+            override fun onRemoteHandoff(req: ConnectHandoffRequest): ConnectPeerState {
+                val mapped = req.items.map {
+                    TrackItem(
+                        id = it.videoId,
+                        videoId = it.videoId,
+                        title = it.title,
+                        artist = it.artist,
+                        album = it.album,
+                        artworkUrl = it.artworkUrl,
+                        durationSeconds = it.durationSec
+                    )
+                }
+                if (mapped.isNotEmpty()) {
+                    val idx = req.index.coerceIn(0, mapped.lastIndex)
+                    scope.launch(Dispatchers.Main) {
+                        activeQueue = mapped
+                        currentQueueIndex = idx
+                        playTrack(mapped[idx], startPositionMs = req.positionMs, playImmediately = req.playImmediately)
+                        statusMessage = "Handoff active: \"${mapped[idx].title}\""
+                    }
+                }
+                return captureLocalState()
+            }
+        })
+        connectManager.start()
+    }
+
     fun triggerMobileSync() {
         if (isSyncing) return
         isSyncing = true
@@ -605,6 +720,7 @@ fun main() {
     Window(
         onCloseRequest = {
             try {
+                connectManager.stop()
                 smtcManager.release()
                 audioEngine.release()
             } catch (_: Exception) {}
@@ -969,6 +1085,74 @@ fun main() {
                     },
                     onViewArtist = { artistName ->
                         currentTab = DesktopNavTab.SEARCH
+                    }
+                )
+            }
+
+            // Wave Connect Outgoing / Incoming 6-Digit Pairing Dialogs
+            val pairSession by connectManager.pairingSession.collectAsState()
+            val incomingPair by connectManager.incomingPairRequest.collectAsState()
+            if (pairSession != null) {
+                val s = pairSession!!
+                AlertDialog(
+                    onDismissRequest = { connectManager.cancelPairing() },
+                    containerColor = Color(0xFF171926),
+                    title = { Text("Pair with ${s.peer.name}", color = Color.White, fontWeight = FontWeight.Bold) },
+                    text = {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                            Text("Enter this 6-digit code on your Android device:", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                text = s.code.chunked(3).joinToString(" "),
+                                fontSize = 30.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = AccentPurple
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text("Refreshes in ${s.secondsLeft}s", color = Color.White.copy(alpha = 0.5f), fontSize = 11.5.sp)
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { connectManager.cancelPairing() }) {
+                            Text("Cancel", color = AccentPink)
+                        }
+                    }
+                )
+            } else if (incomingPair != null) {
+                val req = incomingPair!!
+                var codeInput by remember(req.peer.id) { mutableStateOf("") }
+                AlertDialog(
+                    onDismissRequest = { connectManager.dismissIncomingPairRequest() },
+                    containerColor = Color(0xFF171926),
+                    title = { Text("Pair Request from ${req.peer.name}", color = Color.White, fontWeight = FontWeight.Bold) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Enter the 6-digit code shown on UTA-wave Android:", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+                            OutlinedTextField(
+                                value = codeInput,
+                                onValueChange = { if (it.length <= 6) codeInput = it.filter(Char::isDigit) },
+                                placeholder = { Text("123456") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            if (!req.error.isNullOrBlank()) {
+                                Text(req.error.orEmpty(), color = Color(0xFFEF4444), fontSize = 12.sp)
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        Button(
+                            enabled = codeInput.length == 6 && !req.busy,
+                            onClick = { connectManager.submitIncomingPairCode(codeInput) },
+                            colors = ButtonDefaults.buttonColors(containerColor = AccentPurple)
+                        ) {
+                            Text(if (req.busy) "Verifying..." else "Pair")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { connectManager.dismissIncomingPairRequest() }) {
+                            Text("Dismiss", color = Color.White.copy(alpha = 0.6f))
+                        }
                     }
                 )
             }

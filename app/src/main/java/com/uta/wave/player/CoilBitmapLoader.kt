@@ -5,9 +5,11 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.LruCache
+import androidx.annotation.OptIn as AndroidxOptIn
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toBitmap
 import androidx.media3.common.util.BitmapLoader
+import androidx.media3.common.util.UnstableApi
 import coil.imageLoader
 import coil.request.CachePolicy
 import coil.request.ErrorResult
@@ -33,6 +35,7 @@ import java.util.concurrent.ConcurrentHashMap
  * - Ahead-of-time queue prefetching: Warms upcoming tracks so the very first metadata
  *   update to Android System UI and Bluetooth / Auto already carries the album artwork.
  */
+@AndroidxOptIn(UnstableApi::class)
 class CoilBitmapLoader(
     private val context: Context,
     private val scope: CoroutineScope

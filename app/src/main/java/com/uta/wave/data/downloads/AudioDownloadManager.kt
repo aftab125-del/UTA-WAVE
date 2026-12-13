@@ -9,7 +9,10 @@ import com.uta.wave.data.innertube.PlayerClient
 import com.uta.wave.data.innertube.TrackItem
 import com.uta.wave.data.local.LocalDatabase
 import com.uta.wave.data.lyrics.LyricsClient
+import com.uta.wave.data.preferences.UserPreferences
 import com.uta.wave.player.AppLogger
+import com.uta.wave.player.NetworkPlaybackPolicy
+import com.uta.wave.util.NetworkMonitor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -54,6 +57,7 @@ class AudioDownloadManager private constructor(private val context: Context) {
     }
 
     private val localDatabase = LocalDatabase.getInstance(context)
+    private val userPrefs = UserPreferences.getInstance(context)
     private val innerTubeClient = InnerTubeClient()
     private val scope = CoroutineScope(Dispatchers.IO)
 
@@ -96,19 +100,38 @@ class AudioDownloadManager private constructor(private val context: Context) {
         track: TrackItem,
         quality: AudioQuality = AudioQuality.LOSSLESS,
         trackIndex: Int = 1,
-        totalCount: Int = 1
+        totalCount: Int = 1,
+        silentPolicyReject: Boolean = false
     ): Boolean = withContext(Dispatchers.IO) {
         if (isDownloaded(track.id) || isDownloaded(track.videoId)) {
             AppLogger.i("Track already downloaded: ${track.title}")
             return@withContext true
         }
 
+        val settings = userPrefs.settingsFlow.value
+        val isUnmetered = NetworkMonitor.isUnmeteredOrWifi(context)
+        if (!NetworkPlaybackPolicy.canDownloadNow(settings.downloadOnWifiOnly, isUnmetered)) {
+            AppLogger.w("Blocked download for \"${track.title}\" because downloadOnWifiOnly=true on metered network")
+            if (!silentPolicyReject) {
+                withContext(Dispatchers.Main) {
+                    android.widget.Toast.makeText(
+                        context,
+                        "Wi-Fi only downloads enabled",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+            return@withContext false
+        }
+
+        val effectiveQuality = if (settings.dataSaverEnabled) AudioQuality.STANDARD else quality
+
         _downloadingIds.update { it + track.id }
         _downloadProgress.update { it + (track.id to 0f) }
 
         try {
-            AppLogger.i("Starting lossless download for: ${track.title} (${quality.badge})")
-            val streamUrl = innerTubeClient.resolveStreamUrl(track.videoId, quality.badge)
+            AppLogger.i("Starting download for: ${track.title} (${effectiveQuality.badge})")
+            val streamUrl = innerTubeClient.resolveStreamUrl(track.videoId, effectiveQuality.badge)
             if (streamUrl.isNullOrBlank()) {
                 AppLogger.e("Failed to resolve lossless stream URL for download: ${track.title}")
                 _downloadingIds.update { it - track.id }
@@ -193,28 +216,44 @@ class AudioDownloadManager private constructor(private val context: Context) {
                     val renamed = tempFile.renameTo(outputFile)
                     val finalFile = if (renamed) outputFile else tempFile
 
-                    localDatabase.insertDownload(track, finalFile.absolutePath, finalFile.length(), quality.badge)
-                    AppLogger.i("Lossless download complete (${quality.badge}) for: ${track.title} (${finalFile.length() / 1024} KB)")
+                    localDatabase.insertDownload(track, finalFile.absolutePath, finalFile.length(), effectiveQuality.badge)
+                    AppLogger.i("Download complete (${effectiveQuality.badge}) for: ${track.title} (${finalFile.length() / 1024} KB)")
 
-                    // Pre-cache artwork for offline viewing in Airplane Mode
-                    if (track.artworkUrl.isNotBlank()) {
-                        try {
-                            val imageRequest = ImageRequest.Builder(context)
-                                .data(track.artworkUrl)
-                                .diskCachePolicy(CachePolicy.ENABLED)
-                                .memoryCachePolicy(CachePolicy.ENABLED)
-                                .build()
-                            Coil.imageLoader(context).enqueue(imageRequest)
-                        } catch (e: Exception) {
-                            AppLogger.w("Artwork pre-cache failed for ${track.title}: ${e.message}")
+                    if (settings.downloadWithMetadata) {
+                        // Pre-cache artwork for offline viewing in Airplane Mode
+                        if (track.artworkUrl.isNotBlank()) {
+                            try {
+                                val imageRequest = ImageRequest.Builder(context)
+                                    .data(track.artworkUrl)
+                                    .diskCachePolicy(CachePolicy.ENABLED)
+                                    .memoryCachePolicy(CachePolicy.ENABLED)
+                                    .build()
+                                Coil.imageLoader(context).enqueue(imageRequest)
+                            } catch (e: Exception) {
+                                AppLogger.w("Artwork pre-cache failed for ${track.title}: ${e.message}")
+                            }
                         }
-                    }
 
-                    // Pre-fetch lyrics in background for offline synced lyrics
-                    scope.launch(Dispatchers.IO) {
-                        try {
-                            LyricsClient().getLyrics(track.title, track.artist, track.durationSeconds)
-                        } catch (e: Exception) { /* ignore */ }
+                        // Pre-fetch and persist offline .lrc lyrics sidecar when metadata bundling is enabled
+                        scope.launch(Dispatchers.IO) {
+                            try {
+                                val lyrics = LyricsClient().getLyrics(track.title, track.artist, track.durationSeconds)
+                                val content = if (lyrics.lines.isNotEmpty()) {
+                                    lyrics.lines.joinToString("\n") { line ->
+                                        val totalSec = line.timestampMs / 1000L
+                                        val mins = totalSec / 60L
+                                        val secs = totalSec % 60L
+                                        val centis = (line.timestampMs % 1000L) / 10L
+                                        "[%02d:%02d.%02d]%s".format(mins, secs, centis, line.text)
+                                    }
+                                } else {
+                                    lyrics.plainText
+                                }
+                                if (content.isNotBlank()) {
+                                    File(downloadsDir, "$safeId.lrc").writeText(content)
+                                }
+                            } catch (_: Exception) {}
+                        }
                     }
 
                     _downloadingIds.update { it - track.id }
@@ -250,6 +289,14 @@ class AudioDownloadManager private constructor(private val context: Context) {
             onComplete(true)
             return
         }
+        val settings = userPrefs.settingsFlow.value
+        if (!NetworkPlaybackPolicy.canDownloadNow(settings.downloadOnWifiOnly, NetworkMonitor.isUnmeteredOrWifi(context))) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                android.widget.Toast.makeText(context, "Wi-Fi only downloads enabled", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            onComplete(false)
+            return
+        }
 
         AudioDownloadService.start(context, track.title, track.artist)
 
@@ -259,6 +306,26 @@ class AudioDownloadManager private constructor(private val context: Context) {
                 AudioDownloadService.stop(context)
             }
             withContext(Dispatchers.Main) { onComplete(success) }
+        }
+    }
+
+    fun onTrackFavorited(track: TrackItem) {
+        val settings = userPrefs.settingsFlow.value
+        if (!settings.autoDownloadOnLike) return
+        if (_downloadingIds.value.contains(track.id) || isDownloaded(track.id) || isDownloaded(track.videoId)) return
+        if (!NetworkPlaybackPolicy.canDownloadNow(settings.downloadOnWifiOnly, NetworkMonitor.isUnmeteredOrWifi(context))) return
+        if (track.videoId.startsWith("content://") || track.videoId.startsWith("file://")) return
+
+        val quality = if (settings.dataSaverEnabled) AudioQuality.STANDARD else AudioQuality.LOSSLESS
+        scope.launch {
+            AppLogger.i("Auto-downloading favorited track: ${track.title}")
+            downloadTrackSuspend(
+                track = track,
+                quality = quality,
+                trackIndex = 1,
+                totalCount = 1,
+                silentPolicyReject = true
+            )
         }
     }
 
@@ -289,6 +356,13 @@ class AudioDownloadManager private constructor(private val context: Context) {
         tracks: List<TrackItem>,
         quality: AudioQuality = AudioQuality.LOSSLESS
     ) {
+        val settings = userPrefs.settingsFlow.value
+        if (!NetworkPlaybackPolicy.canDownloadNow(settings.downloadOnWifiOnly, NetworkMonitor.isUnmeteredOrWifi(context))) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                android.widget.Toast.makeText(context, "Wi-Fi only downloads enabled", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
         batchJob?.cancel()
         batchJob = scope.launch {
             val pending = tracks.filter { !isDownloaded(it.id) && !isDownloaded(it.videoId) }

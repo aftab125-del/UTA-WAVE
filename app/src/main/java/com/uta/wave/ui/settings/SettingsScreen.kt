@@ -6,6 +6,8 @@ import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -24,6 +26,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,6 +38,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Check
@@ -41,6 +47,7 @@ import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.CropOriginal
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.FontDownload
 import com.uta.wave.ui.settings.font.FontSelectionScreen
 import com.uta.wave.ui.settings.glass.GlassEffectSettingsScreen
@@ -48,15 +55,25 @@ import com.uta.wave.ui.settings.icon.AppIconSettingsScreen
 import com.uta.wave.ui.settings.theme.ThemeScreen
 import com.uta.wave.ui.theme.*
 import com.uta.wave.ui.components.AudioDeviceBottomSheet
+import com.uta.wave.ui.components.AudioLabSheet
+import com.uta.wave.ui.components.CsvColumnMappingDialog
 import com.uta.wave.ui.components.EqualizerSheet
 import com.uta.wave.ui.components.PlaybackLogsDialog
+import com.uta.wave.data.backup.AutoBackupWorker
+import com.uta.wave.data.backup.BackupCodec
+import com.uta.wave.data.backup.BackupRestoreManager
+import com.uta.wave.data.backup.CsvImportState
 import com.uta.wave.player.WavePlayerState
 import com.uta.wave.ui.components.PlayerSliderStyleDialog
+import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
@@ -66,6 +83,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Speed
@@ -98,6 +116,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -106,6 +125,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -122,11 +142,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.uta.wave.data.ai.AiPlaylistGenerator
 import com.uta.wave.data.downloads.AudioDownloadManager
+import com.uta.wave.data.extensions.ExtensionManager
+import com.uta.wave.data.modules.ModuleManager
+import com.uta.wave.data.modules.SpineModule
 import com.uta.wave.data.innertube.InnerTubeClient
 import com.uta.wave.data.innertube.TrackItem
 import com.uta.wave.data.local.LocalDatabase
+import com.uta.wave.data.lyrics.LyricsProviderRegistry
 import com.uta.wave.data.preferences.AppSettings
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 import com.uta.wave.data.preferences.UserPreferences
+import com.uta.wave.data.sources.ExtraAudioSources
 import com.uta.wave.ui.account.AccountScreen
 import com.uta.wave.ui.stats.ListeningSummaryScreen
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -163,6 +190,7 @@ fun SettingsScreen(
     val settings by userPrefs.settingsFlow.collectAsState()
 
     var activeSubSection by remember { mutableStateOf<String?>(null) }
+    var settingsSearchQuery by remember { mutableStateOf("") }
 
     BackHandler(enabled = activeSubSection != null) {
         activeSubSection = null
@@ -176,6 +204,11 @@ fun SettingsScreen(
             onBack = { activeSubSection = null },
             onOpenSettings = { activeSubSection = null }
         )
+        return
+    }
+
+    if (activeSubSection == "Wave Connect") {
+        com.uta.wave.ui.connect.WaveConnectScreen(onBack = { activeSubSection = null })
         return
     }
 
@@ -248,7 +281,14 @@ fun SettingsScreen(
                 .padding(paddingValues)
         ) {
             if (activeSubSection == null) {
-                // 5 Grouped Settings Cards Matching Echo Music
+                // 5 Grouped Settings Cards Matching Echo Music + Instant Searchable Settings
+                val filteredResults = remember(settingsSearchQuery) {
+                    com.uta.wave.ui.theme.ThemePolicy.filterSettings(
+                        com.uta.wave.ui.theme.ThemePolicy.DEFAULT_SETTINGS_CATALOG,
+                        settingsSearchQuery
+                    )
+                }
+
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -256,6 +296,78 @@ fun SettingsScreen(
                         .padding(horizontal = 20.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
+                    OutlinedTextField(
+                        value = settingsSearchQuery,
+                        onValueChange = { settingsSearchQuery = it },
+                        placeholder = {
+                            Text(
+                                "Search settings (DPI, Monochrome, CSV, EQ, Connect...)",
+                                color = Color.White.copy(alpha = 0.5f),
+                                fontSize = 13.sp,
+                                maxLines = 1
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = androidx.compose.material.icons.Icons.Default.Search,
+                                contentDescription = null,
+                                tint = Color(0xFFF2AEC7)
+                            )
+                        },
+                        trailingIcon = {
+                            if (settingsSearchQuery.isNotEmpty()) {
+                                IconButton(onClick = { settingsSearchQuery = "" }) {
+                                    Icon(
+                                        imageVector = androidx.compose.material.icons.Icons.Default.Close,
+                                        contentDescription = "Clear search",
+                                        tint = Color.White.copy(alpha = 0.7f)
+                                    )
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(18.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Color(0xFFF2AEC7),
+                            unfocusedBorderColor = CardBorder.copy(alpha = 0.6f),
+                            focusedContainerColor = SurfaceElevated,
+                            unfocusedContainerColor = SurfaceElevated,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    if (settingsSearchQuery.isNotBlank()) {
+                        if (filteredResults.isEmpty()) {
+                            SettingsGroupCard {
+                                Text(
+                                    text = "No matching settings for \"$settingsSearchQuery\"",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color.White.copy(alpha = 0.7f),
+                                    modifier = Modifier.padding(18.dp)
+                                )
+                            }
+                        } else {
+                            SettingsGroupCard {
+                                filteredResults.forEachIndexed { idx, entry ->
+                                    SettingsGroupItem(
+                                        icon = Icons.Default.Tune,
+                                        title = entry.title,
+                                        subtitle = "${entry.category} • ${entry.description}",
+                                        accentColor = Color(0xFFF2AEC7),
+                                        onClick = {
+                                            settingsSearchQuery = ""
+                                            activeSubSection = entry.sectionKey
+                                        }
+                                    )
+                                    if (idx < filteredResults.size - 1) SettingsItemDivider()
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(20.dp))
+                        return@Column
+                    }
                     // ---------------------------------------------------------
                     // GROUP 1: Account & AI Hub
                     // ---------------------------------------------------------
@@ -266,6 +378,14 @@ fun SettingsScreen(
                             subtitle = "Manage login and integrations",
                             accentColor = Color(0xFFF2AEC7),
                             onClick = { activeSubSection = "Account" }
+                        )
+                        SettingsItemDivider()
+                        SettingsGroupItem(
+                            icon = Icons.Default.Devices,
+                            title = "Wave Connect",
+                            subtitle = "Desktop continuity, LAN & ADB USB sync",
+                            accentColor = Color(0xFF38BDF8),
+                            onClick = { activeSubSection = "Wave Connect" }
                         )
                         SettingsItemDivider()
                         SettingsGroupItem(
@@ -305,6 +425,7 @@ fun SettingsScreen(
                             icon = Icons.Default.Palette,
                             title = "Theme & Colors",
                             subtitle = when {
+                                settings.isMonochrome -> "Monochrome Grayscale"
                                 settings.pureBlack -> "AMOLED Pure Black"
                                 settings.darkMode == "OFF" -> "Light Mode"
                                 settings.darkMode == "AUTO" -> "Follow System"
@@ -353,6 +474,14 @@ fun SettingsScreen(
                             accentColor = Color(0xFF10B981),
                             onClick = { activeSubSection = "Listen Together" }
                         )
+                        SettingsItemDivider()
+                        SettingsGroupItem(
+                            icon = Icons.Default.Extension,
+                            title = "Extensions & Modules",
+                            subtitle = "Custom HTTP audio addons & plugins",
+                            accentColor = Color(0xFFA78BFA),
+                            onClick = { activeSubSection = "Extensions & Modules" }
+                        )
                     }
 
                     // ---------------------------------------------------------
@@ -393,16 +522,26 @@ fun SettingsScreen(
                     }
 
                     // ---------------------------------------------------------
-                    // GROUP 5: System update, Supported Links, About
+                    // GROUP 5: System update, Service Uptime, Supported Links, About
                     // ---------------------------------------------------------
                     SettingsGroupCard {
+                        val updateManager = remember { com.uta.wave.data.update.AppUpdateManager.getInstance(context) }
+                        val verName = remember { updateManager.getCurrentVersionName() }
                         SettingsGroupItem(
                             icon = Icons.Default.SystemUpdate,
                             title = "System update",
-                            subtitle = "UTA-wave v1.1.0 (Lossless & Ambient)",
+                            subtitle = "UTA-wave v$verName",
                             accentColor = Color(0xFFF2AEC7),
                             badgeText = "Up to date",
                             onClick = { activeSubSection = "System update" }
+                        )
+                        SettingsItemDivider()
+                        SettingsGroupItem(
+                            icon = androidx.compose.material.icons.Icons.Default.Speed,
+                            title = "Service Uptime",
+                            subtitle = "Live status & ping for Music, Canvas & Lyrics",
+                            accentColor = Color(0xFF10B981),
+                            onClick = { activeSubSection = "Service Uptime" }
                         )
                         SettingsItemDivider()
                         SettingsGroupItem(
@@ -416,7 +555,7 @@ fun SettingsScreen(
                         SettingsGroupItem(
                             icon = Icons.Default.Info,
                             title = "About",
-                            subtitle = "App info and licenses",
+                            subtitle = "App info, changelog and licenses",
                             accentColor = Color(0xFFF59E0B),
                             onClick = { activeSubSection = "About UTA-wave" }
                         )
@@ -445,13 +584,17 @@ fun SettingsScreen(
                         )
                         "Player and audio" -> PlayerAudioSettingsSection(userPrefs, settings)
                         "Listen Together" -> ListenTogetherSettingsSection(userPrefs, settings)
+                        "Extensions & Modules" -> ExtensionsModulesSettingsSection(context, userPrefs, settings)
                         "Content" -> ContentSettingsSection(userPrefs, settings)
                         "Privacy" -> PrivacySettingsSection(context, userPrefs, settings)
                         "Storage" -> StorageSettingsSection(context, userPrefs, settings)
                         "Backup and restore" -> BackupRestoreSettingsSection(context, userPrefs, settings)
                         "System update" -> SystemUpdateSettingsSection(context)
+                        "Service Uptime" -> ServiceUptimeSettingsSection()
                         "Supported Links" -> SupportedLinksSettingsSection(context, onPlayTrack)
-                        "About UTA-wave" -> AboutSettingsSection(context)
+                        "About UTA-wave" -> AboutSettingsSection(context) {
+                            activeSubSection = "Service Uptime"
+                        }
                     }
                 }
             }
@@ -968,17 +1111,28 @@ private fun AIHubSettingsSection(prefs: UserPreferences, settings: AppSettings) 
     ) {
         SettingsToggleRow(
             title = "Translate Foreign Lyrics",
-            subtitle = "Real-time bilingual translation for non-English songs",
+            subtitle = "Keyless bilingual translation for non-English songs (cached offline)",
             checked = settings.aiTranslationEnabled,
             onCheckedChange = { prefs.updateAiTranslation(it) }
         )
         SettingsItemDivider()
         SettingsToggleRow(
             title = "AI Romanization / Transliteration",
-            subtitle = "Sing along in Latin alphabet (Japanese, Korean, Hindi)",
+            subtitle = "Offline Latin script for Japanese, Chinese, Korean, Hindi, Punjabi & Cyrillic",
             checked = settings.aiRomanizationEnabled,
             onCheckedChange = { prefs.updateAiRomanization(it) }
         )
+        AnimatedVisibility(visible = settings.aiRomanizationEnabled) {
+            Column {
+                SettingsItemDivider()
+                SettingsToggleRow(
+                    title = "Romanize as Main Lyrics",
+                    subtitle = "Display transliterated Latin lyrics as the primary karaoke text",
+                    checked = settings.romanizeAsMainLyrics,
+                    onCheckedChange = { prefs.updateRomanizeAsMainLyrics(it) }
+                )
+            }
+        }
     }
 
     Spacer(modifier = Modifier.height(10.dp))
@@ -1719,6 +1873,7 @@ private fun AppearanceSettingsSection(
         Pair("OBSIDIAN", "Obsidian Dark (Default)"),
         Pair("AMOLED", "Pure Black (AMOLED)"),
         Pair("DIM", "Dim Charcoal"),
+        Pair("MONOCHROME", "Monochrome Grayscale"),
         Pair("SYSTEM", "Follow System")
     )
 
@@ -2333,7 +2488,7 @@ private fun AppearanceSettingsSection(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "Play looping motion video canvases from streaming catalogs on supported songs",
+                    text = "Play looping motion video canvases from keyless catalogs (Tidal · Apple Music · ArchiveTune · YT MV)",
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                     color = Color.White.copy(alpha = 0.60f)
                 )
@@ -2348,6 +2503,76 @@ private fun AppearanceSettingsSection(
                     uncheckedTrackColor = Color.White.copy(alpha = 0.12f)
                 )
             )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+        SettingsItemDivider()
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Live Canvas Display Mode (Artwork Box / Full-Bleed / Off)
+        val effectiveStyle = if (!settings.canvasThumbnailAnimation) {
+            com.uta.wave.data.canvas.CanvasPlaybackSupport.STYLE_OFF
+        } else {
+            com.uta.wave.data.canvas.CanvasPlaybackSupport.normalizeLiveCanvasStyle(settings.liveCanvasStyle)
+        }
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "Live Canvas style",
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 14.sp
+                ),
+                color = Color.White
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "Choose how motion canvases appear on the player & artist banner",
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                color = Color.White.copy(alpha = 0.60f)
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            val styleOptions = listOf(
+                com.uta.wave.data.canvas.CanvasPlaybackSupport.STYLE_ARTWORK_BOX to "Artwork Box",
+                com.uta.wave.data.canvas.CanvasPlaybackSupport.STYLE_FULL_BLEED to "Full-Bleed",
+                com.uta.wave.data.canvas.CanvasPlaybackSupport.STYLE_OFF to "Off"
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                styleOptions.forEach { (styleKey, label) ->
+                    val selected = effectiveStyle == styleKey
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (selected) currentAccent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (selected) currentAccent else Color.White.copy(alpha = 0.10f)
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { prefs.updateLiveCanvasStyle(styleKey) }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 12.sp
+                                ),
+                                color = if (selected) currentAccent else Color.White.copy(alpha = 0.78f),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -2787,6 +3012,74 @@ private fun AppearanceSettingsSection(
         SettingsItemDivider()
         Spacer(modifier = Modifier.height(12.dp))
 
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Floating navigation bar",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp),
+                    color = Color.White
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Use floating capsule bottom navigation instead of docked bar",
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    color = Color.White.copy(alpha = 0.60f)
+                )
+            }
+            Switch(
+                checked = settings.useFloatingNavBar,
+                onCheckedChange = { prefs.updateUseFloatingNavBar(it) },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = currentAccent,
+                    uncheckedThumbColor = Color.White.copy(alpha = 0.6f),
+                    uncheckedTrackColor = Color.White.copy(alpha = 0.12f)
+                )
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+        SettingsItemDivider()
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Live-Mesh background",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp),
+                    color = Color.White
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Atmospheric radial ambient mesh across main app backdrops (DPI: ${com.uta.wave.ui.theme.ThemePolicy.formatDpiPercentage(settings.densityScaleFactor)})",
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    color = Color.White.copy(alpha = 0.60f)
+                )
+            }
+            Switch(
+                checked = settings.useLiveMeshBackground,
+                onCheckedChange = { prefs.updateUseLiveMeshBackground(it) },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = currentAccent,
+                    uncheckedThumbColor = Color.White.copy(alpha = 0.6f),
+                    uncheckedTrackColor = Color.White.copy(alpha = 0.12f)
+                )
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+        SettingsItemDivider()
+        Spacer(modifier = Modifier.height(12.dp))
+
         // 12. Lyrics glow effect
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -2832,6 +3125,21 @@ private fun PlayerAudioSettingsSection(prefs: UserPreferences, settings: AppSett
     var isBatteryExempt by remember {
         mutableStateOf(com.uta.wave.util.BatteryOptimizationHelper.isBatteryOptimizationIgnored(context))
     }
+    val scope = rememberCoroutineScope()
+    var extraSourceTestStatus by remember { mutableStateOf<String?>(null) }
+    var isTestingExtraSources by remember { mutableStateOf(false) }
+    val exportFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            runCatching {
+                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                context.contentResolver.takePersistableUriPermission(treeUri, flags)
+            }
+            prefs.updateExportFolderUri(treeUri.toString())
+            Toast.makeText(context, "Export destination updated", Toast.LENGTH_SHORT).show()
+        }
+    }
     val currentAccent = remember(settings.accentColorHex) {
         try {
             Color(android.graphics.Color.parseColor(settings.accentColorHex))
@@ -2845,6 +3153,8 @@ private fun PlayerAudioSettingsSection(prefs: UserPreferences, settings: AppSett
     var showAudioQualityCellularDialog by remember { mutableStateOf(false) }
     var showDownloadQualityDialog by remember { mutableStateOf(false) }
     var showPlaybackEngineDialog by remember { mutableStateOf(false) }
+    var showIpVersionDialog by remember { mutableStateOf(false) }
+    var showProxyDialog by remember { mutableStateOf(false) }
     var showCrossfadeBetaDialog by remember { mutableStateOf(false) }
     var showCrossfadeDurationDialog by remember { mutableStateOf(false) }
     var showHistoryDurationDialog by remember { mutableStateOf(false) }
@@ -2852,17 +3162,33 @@ private fun PlayerAudioSettingsSection(prefs: UserPreferences, settings: AppSett
     var showPreloadLimitDialog by remember { mutableStateOf(false) }
     var showEqualizerPresetDialog by remember { mutableStateOf(false) }
     var showEqualizerSheet by remember { mutableStateOf(false) }
+    var showAudioLabSheet by remember { mutableStateOf(false) }
     var showAudioDeviceSheet by remember { mutableStateOf(false) }
     var showPlaybackLogsSheet by remember { mutableStateOf(false) }
 
     if (showEqualizerSheet) {
         EqualizerSheet(onDismiss = { showEqualizerSheet = false })
     }
+    if (showAudioLabSheet) {
+        AudioLabSheet(
+            onDismiss = { showAudioLabSheet = false },
+            onOpenEqualizer = {
+                showAudioLabSheet = false
+                showEqualizerSheet = true
+            }
+        )
+    }
     if (showAudioDeviceSheet) {
-        AudioDeviceBottomSheet(onDismiss = { showAudioDeviceSheet = false })
+        val liveState by remember { com.uta.wave.player.PlaybackManager.getInstance(context) }.state.collectAsState()
+        AudioDeviceBottomSheet(
+            audioTelemetry = liveState.audioTelemetry,
+            activeSourceLabel = liveState.activeSourceLabel,
+            onDismiss = { showAudioDeviceSheet = false }
+        )
     }
     if (showPlaybackLogsSheet) {
-        PlaybackLogsDialog(playerState = WavePlayerState(), onDismiss = { showPlaybackLogsSheet = false })
+        val liveState by remember { com.uta.wave.player.PlaybackManager.getInstance(context) }.state.collectAsState()
+        PlaybackLogsDialog(playerState = liveState, onDismiss = { showPlaybackLogsSheet = false })
     }
 
     // 1. Wi-Fi Audio Quality Dialog
@@ -3046,6 +3372,126 @@ private fun PlayerAudioSettingsSection(prefs: UserPreferences, settings: AppSett
             confirmButton = {
                 TextButton(onClick = { showPlaybackEngineDialog = false }) {
                     Text("Cancel", color = currentAccent, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            containerColor = Color(0xFF221726),
+            shape = RoundedCornerShape(24.dp)
+        )
+    }
+
+    // 4b. Preferred IP Version Dialog
+    if (showIpVersionDialog) {
+        val ipModes = listOf(
+            "AUTO" to "Auto (System Default)",
+            "IPV4" to "IPv4 Only (Fix IPv6 blocks)",
+            "IPV6" to "IPv6 Only"
+        )
+        AlertDialog(
+            onDismissRequest = { showIpVersionDialog = false },
+            title = { Text("Preferred IP Version", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp) },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    ipModes.forEach { (key, label) ->
+                        val selected = settings.ipVersion.equals(key, ignoreCase = true)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    prefs.updateIpVersion(key)
+                                    showIpVersionDialog = false
+                                }
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = selected,
+                                onClick = {
+                                    prefs.updateIpVersion(key)
+                                    showIpVersionDialog = false
+                                },
+                                colors = RadioButtonDefaults.colors(selectedColor = currentAccent, unselectedColor = Color.White.copy(alpha = 0.5f))
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(text = label, color = Color.White, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, fontSize = 14.sp)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showIpVersionDialog = false }) {
+                    Text("Cancel", color = currentAccent, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            containerColor = Color(0xFF221726),
+            shape = RoundedCornerShape(24.dp)
+        )
+    }
+
+    // 4c. Network Proxy Dialog (HTTP / SOCKS5)
+    if (showProxyDialog) {
+        var hostPortInput by remember(showProxyDialog) { mutableStateOf(settings.proxyHostPort) }
+        var authInput by remember(showProxyDialog) { mutableStateOf(settings.proxyAuth) }
+        AlertDialog(
+            onDismissRequest = { showProxyDialog = false },
+            title = { Text("Network Proxy", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Enter host:port for HTTP, or prefix socks5://host:port. Leave blank to disable.",
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 12.sp
+                    )
+                    OutlinedTextField(
+                        value = hostPortInput,
+                        onValueChange = { hostPortInput = it },
+                        singleLine = true,
+                        label = { Text("Proxy (e.g. socks5://127.0.0.1:1080)") },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = currentAccent,
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedLabelColor = currentAccent,
+                            unfocusedLabelColor = Color.White.copy(alpha = 0.6f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = authInput,
+                        onValueChange = { authInput = it },
+                        singleLine = true,
+                        label = { Text("Proxy-Authorization header (optional)") },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = currentAccent,
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedLabelColor = currentAccent,
+                            unfocusedLabelColor = Color.White.copy(alpha = 0.6f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        prefs.updateProxyConfig(hostPortInput, authInput)
+                        showProxyDialog = false
+                    }
+                ) {
+                    Text("Save", color = currentAccent, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        prefs.updateProxyConfig("", "")
+                        showProxyDialog = false
+                    }
+                ) {
+                    Text("Clear", color = Color.White.copy(alpha = 0.75f))
                 }
             },
             containerColor = Color(0xFF221726),
@@ -3502,6 +3948,150 @@ private fun PlayerAudioSettingsSection(prefs: UserPreferences, settings: AppSett
         }
         SettingsItemDivider()
 
+        SettingsToggleRow(
+            title = "Force Opus audio",
+            subtitle = "Prefer Opus (WebM) streams over AAC when available",
+            checked = settings.forceOpus,
+            onCheckedChange = { prefs.updateForceOpus(it) }
+        )
+        SettingsItemDivider()
+
+        SettingsToggleRow(
+            title = "Enable HTTP/3 (Cronet)",
+            subtitle = if (settings.proxyHostPort.isNotBlank() || settings.ipVersion != "AUTO") {
+                "Bypassed while custom proxy or IP pin is active"
+            } else {
+                "Use QUIC/HTTP3 transport where supported, falling back to chunked OkHttp"
+            },
+            checked = settings.cronetEnabled,
+            onCheckedChange = { prefs.updateCronetEnabled(it) }
+        )
+        SettingsItemDivider()
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { showIpVersionDialog = true }
+                .padding(horizontal = 16.dp, vertical = 13.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Preferred IP Version", style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, fontSize = 15.sp), color = Color.White)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = when (settings.ipVersion.uppercase()) {
+                        "IPV4" -> "IPv4 Only"
+                        "IPV6" -> "IPv6 Only"
+                        else -> "Auto (System Default)"
+                    },
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    color = currentAccent
+                )
+            }
+            Icon(Icons.AutoMirrored.Filled.ArrowForwardIos, null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(16.dp))
+        }
+        SettingsItemDivider()
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { showProxyDialog = true }
+                .padding(horizontal = 16.dp, vertical = 13.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Network Proxy", style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, fontSize = 15.sp), color = Color.White)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = settings.proxyHostPort.ifBlank { "Off (Direct connection)" },
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    color = currentAccent
+                )
+            }
+            Icon(Icons.AutoMirrored.Filled.ArrowForwardIos, null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(16.dp))
+        }
+        SettingsItemDivider()
+
+        SettingsToggleRow(
+            title = "Monochrome Lossless (FLAC)",
+            subtitle = "Login-free FLAC source when streaming high/lossless or when YouTube fails",
+            checked = settings.enableMonochrome,
+            onCheckedChange = { prefs.updateEnableMonochrome(it) }
+        )
+        AnimatedVisibility(visible = settings.enableMonochrome) {
+            Column {
+                SettingsItemDivider()
+                SettingsToggleRow(
+                    title = "Prefer Monochrome when Lossless",
+                    subtitle = "Try Monochrome FLAC first on Wi-Fi/Auto instead of YouTube AAC/Opus",
+                    checked = settings.preferMonochromeLossless,
+                    onCheckedChange = { prefs.updatePreferMonochromeLossless(it) }
+                )
+            }
+        }
+        SettingsItemDivider()
+
+        SettingsToggleRow(
+            title = "JioSaavn Audio (320 kbps AAC)",
+            subtitle = "Login-free fallback source up to 320 kbps AAC when primary stream fails",
+            checked = settings.enableJioSaavn,
+            onCheckedChange = { prefs.updateEnableJioSaavn(it) }
+        )
+        AnimatedVisibility(visible = settings.enableMonochrome || settings.enableJioSaavn) {
+            Column {
+                SettingsItemDivider()
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !isTestingExtraSources) {
+                            isTestingExtraSources = true
+                            extraSourceTestStatus = "Testing extra audio sources..."
+                            scope.launch {
+                                val monoMsg = if (settings.enableMonochrome) {
+                                    ExtraAudioSources.testMonochrome().fold(
+                                        onSuccess = { it },
+                                        onFailure = { "Monochrome unavailable (${it.message})" }
+                                    )
+                                } else null
+                                val saavnMsg = if (settings.enableJioSaavn) {
+                                    ExtraAudioSources.testJioSaavn().fold(
+                                        onSuccess = { it },
+                                        onFailure = { "JioSaavn unavailable (${it.message})" }
+                                    )
+                                } else null
+                                extraSourceTestStatus = listOfNotNull(monoMsg, saavnMsg).joinToString(" • ")
+                                isTestingExtraSources = false
+                            }
+                        }
+                        .padding(horizontal = 16.dp, vertical = 13.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Test Extra Audio Sources",
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, fontSize = 15.sp),
+                            color = Color.White
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = extraSourceTestStatus ?: "Verify connectivity to enabled lossless/AAC mirrors",
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                            color = currentAccent
+                        )
+                    }
+                    if (isTestingExtraSources) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = currentAccent)
+                    } else {
+                        Icon(Icons.Default.Refresh, null, tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+        SettingsItemDivider()
+
         // Crossfade Toggle
         SettingsToggleRow(
             title = "Crossfade",
@@ -3550,6 +4140,99 @@ private fun PlayerAudioSettingsSection(prefs: UserPreferences, settings: AppSett
             checked = settings.automixCrossfade,
             onCheckedChange = { prefs.updateAutomixCrossfade(it) }
         )
+        if (settings.crossfadeEnabled && settings.automixCrossfade) {
+            val selectedLength = com.uta.wave.player.smart.CrossmixLength.fromPreference(settings.crossmixLength)
+            val selectedStyle = com.uta.wave.player.smart.CrossmixStyle.fromPreference(settings.crossmixStyle)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Crossmix Length",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                    color = Color.White.copy(alpha = 0.65f)
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    com.uta.wave.player.smart.CrossmixLength.entries.forEach { len ->
+                        val active = len == selectedLength
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (active) currentAccent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                if (active) currentAccent else Color.White.copy(alpha = 0.12f)
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { prefs.updateCrossmixLength(len.name) }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = len.label,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    color = if (active) currentAccent else Color.White.copy(alpha = 0.78f),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Text(
+                    text = "Transition Style",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                    color = Color.White.copy(alpha = 0.65f)
+                )
+                com.uta.wave.player.smart.CrossmixStyle.entries.chunked(2).forEach { rowStyles ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowStyles.forEach { style ->
+                            val active = style == selectedStyle
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (active) currentAccent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
+                                border = androidx.compose.foundation.BorderStroke(
+                                    1.dp,
+                                    if (active) currentAccent else Color.White.copy(alpha = 0.12f)
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { prefs.updateCrossmixStyle(style.name) }
+                            ) {
+                                Text(
+                                    text = style.title,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    color = if (active) currentAccent else Color.White.copy(alpha = 0.80f),
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
         SettingsItemDivider()
 
         SettingsToggleRow(
@@ -3566,6 +4249,116 @@ private fun PlayerAudioSettingsSection(prefs: UserPreferences, settings: AppSett
             checked = settings.enableBitPerfectUsbDac,
             onCheckedChange = { prefs.updateEnableBitPerfectUsbDac(it) }
         )
+        if (settings.enableBitPerfectUsbDac) {
+            val usbPlaybackMgr = remember { com.uta.wave.player.PlaybackManager.getInstance(context) }
+            val dacMgrState by usbPlaybackMgr.dacDeviceState.collectAsState()
+            val selectedVolMode = com.uta.wave.usbaudio.model.VolumeMode.fromPreference(settings.usbDacVolumeMode)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val (dacStatusText, dacAction) = when (val st = dacMgrState) {
+                    is com.uta.wave.usbaudio.DacDeviceState.Connected -> {
+                        val ratesLabel = if (st.capabilities.supportedSampleRates.isNotEmpty()) {
+                            " · ${st.capabilities.supportedSampleRates.maxOrNull()?.div(1000.0)?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: ""} kHz max"
+                        } else ""
+                        "Connected: ${st.deviceLabel} (UAC${st.capabilities.uacVersion})$ratesLabel" to null
+                    }
+                    is com.uta.wave.usbaudio.DacDeviceState.PermissionRequired ->
+                        "USB DAC detected — tap here to grant USB permission" to {
+                            com.uta.wave.player.PlaybackManager.getInstance(context).requestUsbDacPermission()
+                        }
+                    is com.uta.wave.usbaudio.DacDeviceState.Error ->
+                        "USB DAC error: ${st.message} (tap to rescan)" to {
+                            com.uta.wave.player.PlaybackManager.getInstance(context).scanUsbDacs()
+                        }
+                    else -> "Waiting for UAC1/UAC2 USB DAC via USB-C / OTG (tap to scan)" to {
+                        com.uta.wave.player.PlaybackManager.getInstance(context).scanUsbDacs()
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (dacMgrState is com.uta.wave.usbaudio.DacDeviceState.Connected) {
+                        Color(0xFF16A34A).copy(alpha = 0.16f)
+                    } else {
+                        Color.White.copy(alpha = 0.05f)
+                    },
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (dacMgrState is com.uta.wave.usbaudio.DacDeviceState.Connected) {
+                            Color(0xFF4ADE80).copy(alpha = 0.45f)
+                        } else {
+                            Color.White.copy(alpha = 0.10f)
+                        }
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .let { mod -> if (dacAction != null) mod.clickable { dacAction() } else mod }
+                ) {
+                    Text(
+                        text = dacStatusText,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        color = if (dacMgrState is com.uta.wave.usbaudio.DacDeviceState.Connected) {
+                            Color(0xFF4ADE80)
+                        } else {
+                            Color.White.copy(alpha = 0.78f)
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                    )
+                }
+
+                Text(
+                    text = "USB DAC Volume Control",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                    color = Color.White.copy(alpha = 0.65f)
+                )
+                val volModes = listOf(
+                    com.uta.wave.usbaudio.model.VolumeMode.PURE_BIT_PERFECT to "Bit-Perfect",
+                    com.uta.wave.usbaudio.model.VolumeMode.HARDWARE to "Hardware UAC",
+                    com.uta.wave.usbaudio.model.VolumeMode.SOFTWARE_64BIT to "64-Bit Soft"
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    volModes.forEach { (mode, label) ->
+                        val active = selectedVolMode == mode
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (active) currentAccent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                if (active) currentAccent else Color.White.copy(alpha = 0.12f)
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { prefs.updateUsbDacVolumeMode(mode.name) }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    color = if (active) currentAccent else Color.White.copy(alpha = 0.75f),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
         SettingsItemDivider()
 
         // History Duration Row
@@ -3600,6 +4393,69 @@ private fun PlayerAudioSettingsSection(prefs: UserPreferences, settings: AppSett
             checked = settings.skipSilenceInstant,
             onCheckedChange = { prefs.updateSkipSilenceInstant(it) }
         )
+        SettingsItemDivider()
+
+        SettingsToggleRow(
+            title = "SponsorBlock auto-skip",
+            subtitle = "Skip sponsors, intros, outros, and non-music sections automatically",
+            checked = settings.sponsorBlockEnabled,
+            onCheckedChange = { prefs.updateSponsorBlockEnabled(it) }
+        )
+        if (settings.sponsorBlockEnabled) {
+            val enabledSbCats = com.uta.wave.player.SponsorBlockCategories.parseCategoriesString(settings.sponsorBlockCategories)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Categories to skip",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                    color = Color.White.copy(alpha = 0.65f)
+                )
+                com.uta.wave.player.SponsorBlockCategories.ALL.chunked(3).forEach { rowCats ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowCats.forEach { category ->
+                            val active = category in enabledSbCats
+                            val label = com.uta.wave.player.SponsorBlockCategories.LABELS[category] ?: category
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (active) currentAccent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
+                                border = androidx.compose.foundation.BorderStroke(
+                                    1.dp,
+                                    if (active) currentAccent else Color.White.copy(alpha = 0.12f)
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { prefs.toggleSponsorBlockCategory(category) }
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                            fontSize = 11.sp
+                                        ),
+                                        color = if (active) currentAccent else Color.White.copy(alpha = 0.72f),
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         SettingsItemDivider()
 
         SettingsToggleRow(
@@ -3651,6 +4507,23 @@ private fun PlayerAudioSettingsSection(prefs: UserPreferences, settings: AppSett
             checked = settings.spatialAudio,
             onCheckedChange = { prefs.updateSpatialAudio(it) }
         )
+        SettingsItemDivider()
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { showAudioLabSheet = true }
+                .padding(horizontal = 16.dp, vertical = 13.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Audio Lab & Spatial DSP", style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, fontSize = 15.sp), color = Color.White)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text("Crossfeed, Stereo Widener, 8D Orbit & Studio Reverb", style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = currentAccent)
+            }
+            Icon(Icons.AutoMirrored.Filled.ArrowForwardIos, null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(16.dp))
+        }
         SettingsItemDivider()
 
         SettingsToggleRow(
@@ -3800,6 +4673,14 @@ private fun PlayerAudioSettingsSection(prefs: UserPreferences, settings: AppSett
         SettingsItemDivider()
 
         SettingsToggleRow(
+            title = "Lock queue edits",
+            subtitle = "Prevent accidental drag-reordering, swipe removal, or clearing in the queue sheet",
+            checked = settings.queueEditLocked,
+            onCheckedChange = { prefs.updateQueueEditLocked(it) }
+        )
+        SettingsItemDivider()
+
+        SettingsToggleRow(
             title = "Prevent duplicate tracks in queue",
             subtitle = "When adding a track to queue, remove it from its previous position if already present",
             checked = settings.preventDuplicateTracksInQueue,
@@ -3909,6 +4790,14 @@ private fun PlayerAudioSettingsSection(prefs: UserPreferences, settings: AppSett
         SettingsItemDivider()
 
         SettingsToggleRow(
+            title = "Screen-off volume skip",
+            subtitle = "Hold Volume Up/Down while screen is off to skip next/previous track",
+            checked = settings.screenOffVolumeSkip,
+            onCheckedChange = { prefs.updateScreenOffVolumeSkip(it) }
+        )
+        SettingsItemDivider()
+
+        SettingsToggleRow(
             title = "Keep screen on when player is expanded",
             subtitle = "Keep display on while viewing fullscreen player or lyrics",
             checked = settings.keepScreenOn,
@@ -3917,11 +4806,57 @@ private fun PlayerAudioSettingsSection(prefs: UserPreferences, settings: AppSett
         SettingsItemDivider()
 
         SettingsToggleRow(
-            title = "Export as MP3",
-            subtitle = "Show 'Export as MP3' in track action menus",
+            title = "Export Audio (M4A)",
+            subtitle = "Show 'Export audio' in track menus (tagged AAC .m4a)",
             checked = settings.enableExportAsMp3,
             onCheckedChange = { prefs.updateEnableExportAsMp3(it) }
         )
+        AnimatedVisibility(visible = settings.enableExportAsMp3) {
+            Column {
+                SettingsItemDivider()
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { exportFolderLauncher.launch(null) }
+                        .padding(horizontal = 16.dp, vertical = 13.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Export destination",
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, fontSize = 15.sp),
+                            color = Color.White
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        val folderSummary = remember(settings.exportFolderUri) {
+                            if (settings.exportFolderUri.isBlank()) {
+                                "Default: Music/UTA-wave"
+                            } else {
+                                Uri.decode(Uri.parse(settings.exportFolderUri).lastPathSegment ?: settings.exportFolderUri)
+                            }
+                        }
+                        Text(
+                            folderSummary,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                            color = currentAccent
+                        )
+                    }
+                    if (settings.exportFolderUri.isNotBlank()) {
+                        TextButton(onClick = { prefs.updateExportFolderUri("") }) {
+                            Text("Reset", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+                        }
+                    } else {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowForwardIos,
+                            null,
+                            tint = Color.White.copy(alpha = 0.4f),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+        }
         SettingsItemDivider()
 
         // Audio Output Routing Row
@@ -4088,6 +5023,21 @@ private fun ListenTogetherSettingsSection(prefs: UserPreferences, settings: AppS
 // -------------------------------------------------------------------------
 @Composable
 private fun ContentSettingsSection(prefs: UserPreferences, settings: AppSettings) {
+    var showLyricsProvidersDialog by remember { mutableStateOf(false) }
+    val currentAccent = remember(settings.accentColorHex) {
+        runCatching { Color(android.graphics.Color.parseColor(settings.accentColorHex)) }
+            .getOrDefault(Color(0xFFF2AEC7))
+    }
+
+    if (showLyricsProvidersDialog) {
+        LyricsProvidersReorderDialog(
+            prefs = prefs,
+            settings = settings,
+            accentColor = currentAccent,
+            onDismiss = { showLyricsProvidersDialog = false }
+        )
+    }
+
     SectionHeader("Region & Country")
 
     val countries = listOf(
@@ -4154,11 +5104,171 @@ private fun ContentSettingsSection(prefs: UserPreferences, settings: AppSettings
     ) {
         SettingsToggleRow(
             title = "Filter Explicit Content",
-            subtitle = "Hide songs with parental advisory tags from explore feeds",
+            subtitle = "Hide songs with parental advisory tags from feeds and queues",
             checked = settings.filterExplicit,
             onCheckedChange = { prefs.updateFilterExplicit(it) }
         )
+        SettingsItemDivider()
+
+        SettingsToggleRow(
+            title = "Hide Video Songs",
+            subtitle = "Exclude music video versions when audio tracks are expected",
+            checked = settings.hideVideoSongs,
+            onCheckedChange = { prefs.updateHideVideoSongs(it) }
+        )
+        SettingsItemDivider()
+
+        SettingsToggleRow(
+            title = "Hide YouTube Shorts",
+            subtitle = "Exclude Shorts tracks and Shorts sound playlists from feeds and search",
+            checked = settings.hideYoutubeShorts,
+            onCheckedChange = { prefs.updateHideYoutubeShorts(it) }
+        )
+        SettingsItemDivider()
+
+        val orderedProviders = remember(settings.lyricsProviderOrder) {
+            LyricsProviderRegistry.deserializeOrder(settings.lyricsProviderOrder)
+        }
+        val disabledSet = remember(settings.disabledLyricsProviders) {
+            LyricsProviderRegistry.deserializeDisabledSet(settings.disabledLyricsProviders)
+        }
+        val enabledOrdered = orderedProviders.filterNot { it in disabledSet }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { showLyricsProvidersDialog = true }
+                .padding(horizontal = 16.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Lyrics Providers & Priority",
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, fontSize = 15.sp),
+                    color = Color.White
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                val preview = enabledOrdered.take(3).joinToString(" → ") { LyricsProviderRegistry.getDisplayName(it).substringBefore(" (") }
+                Text(
+                    text = if (enabledOrdered.isEmpty()) "All disabled" else "${enabledOrdered.size}/9 active · $preview",
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    color = currentAccent
+                )
+            }
+            Icon(Icons.AutoMirrored.Filled.ArrowForwardIos, null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(16.dp))
+        }
     }
+}
+
+@Composable
+private fun LyricsProvidersReorderDialog(
+    prefs: UserPreferences,
+    settings: AppSettings,
+    accentColor: Color,
+    onDismiss: () -> Unit
+) {
+    val providerList = remember(settings.lyricsProviderOrder) {
+        LyricsProviderRegistry.deserializeOrder(settings.lyricsProviderOrder).toMutableStateList()
+    }
+    var disabledSet by remember(settings.disabledLyricsProviders) {
+        mutableStateOf(LyricsProviderRegistry.deserializeDisabledSet(settings.disabledLyricsProviders))
+    }
+    val lazyListState = rememberLazyListState()
+    val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
+        providerList.add(to.index, providerList.removeAt(from.index))
+    }
+
+    LaunchedEffect(reorderableState.isAnyItemDragging) {
+        if (!reorderableState.isAnyItemDragging) {
+            val serialized = LyricsProviderRegistry.serializeOrder(providerList)
+            if (serialized != settings.lyricsProviderOrder) {
+                prefs.updateLyricsProviderOrder(serialized)
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Lyrics Providers & Priority", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp) },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    "Drag handles to set priority order across 9 keyless providers. Toggle switches to enable or skip any source.",
+                    color = Color.White.copy(alpha = 0.68f),
+                    fontSize = 12.sp
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                LazyColumn(
+                    state = lazyListState,
+                    modifier = Modifier.fillMaxWidth().height(340.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    itemsIndexed(providerList, key = { _, id -> id }) { idx, providerId ->
+                        ReorderableItem(state = reorderableState, key = providerId) { isDragging ->
+                            val isEnabled = providerId !in disabledSet
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (isDragging) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.06f))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.DragHandle,
+                                    contentDescription = "Drag to reorder",
+                                    tint = Color.White.copy(alpha = 0.65f),
+                                    modifier = Modifier.size(20.dp).draggableHandle()
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${idx + 1}. ${LyricsProviderRegistry.getDisplayName(providerId)}",
+                                        color = if (isEnabled) Color.White else Color.White.copy(alpha = 0.45f),
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                                Switch(
+                                    checked = isEnabled,
+                                    onCheckedChange = { checked ->
+                                        val next = if (checked) disabledSet - providerId else disabledSet + providerId
+                                        disabledSet = next
+                                        prefs.updateDisabledLyricsProviders(LyricsProviderRegistry.serializeDisabledSet(next))
+                                    },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color.White,
+                                        checkedTrackColor = accentColor
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    val defaults = LyricsProviderRegistry.DEFAULT_ORDER
+                    providerList.clear()
+                    providerList.addAll(defaults)
+                    disabledSet = emptySet()
+                    prefs.updateLyricsProviderOrder(LyricsProviderRegistry.serializeOrder(defaults))
+                    prefs.updateDisabledLyricsProviders("")
+                }
+            ) {
+                Text("Reset Order", color = Color.White.copy(alpha = 0.75f))
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Done", color = accentColor, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        containerColor = Color(0xFF221726),
+        shape = RoundedCornerShape(24.dp)
+    )
 }
 
 // -------------------------------------------------------------------------
@@ -4169,6 +5279,7 @@ private fun PrivacySettingsSection(context: Context, prefs: UserPreferences, set
     val scope = rememberCoroutineScope()
     val localDatabase = remember { LocalDatabase.getInstance(context) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
+    var showClearSearchHistoryDialog by remember { mutableStateOf(false) }
 
     if (showClearHistoryDialog) {
         AlertDialog(
@@ -4190,6 +5301,31 @@ private fun PrivacySettingsSection(context: Context, prefs: UserPreferences, set
             },
             dismissButton = {
                 TextButton(onClick = { showClearHistoryDialog = false }) {
+                    Text("Cancel", color = Color.White)
+                }
+            },
+            containerColor = Color(0xFF221726)
+        )
+    }
+
+    if (showClearSearchHistoryDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearSearchHistoryDialog = false },
+            title = { Text("Clear Search History?", color = Color.White, fontWeight = FontWeight.Bold) },
+            text = { Text("This will remove all locally saved recent searches from the Search tab.", color = Color.White.copy(alpha = 0.8f)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        prefs.clearSearchHistory()
+                        Toast.makeText(context, "Search history cleared", Toast.LENGTH_SHORT).show()
+                        showClearSearchHistoryDialog = false
+                    }
+                ) {
+                    Text("Clear", color = Color(0xFFEF4444), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearSearchHistoryDialog = false }) {
                     Text("Cancel", color = Color.White)
                 }
             },
@@ -4228,6 +5364,62 @@ private fun PrivacySettingsSection(context: Context, prefs: UserPreferences, set
         )
     }
 
+    var showListenBrainzSettingsDialog by remember { mutableStateOf(false) }
+    Spacer(modifier = Modifier.height(10.dp))
+    SectionHeader("ListenBrainz Scrobbling")
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color(0xFF1E1522))
+            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
+    ) {
+        SettingsToggleRow(
+            title = "Scrobble to ListenBrainz",
+            subtitle = if (settings.listenBrainzUsername.isNotBlank()) {
+                "Submitting playing_now & listens as ${settings.listenBrainzUsername}"
+            } else {
+                "Submit listening history using your personal user token"
+            },
+            checked = settings.listenBrainzEnabled,
+            onCheckedChange = { enabled ->
+                if (enabled && settings.listenBrainzToken.isBlank()) {
+                    showListenBrainzSettingsDialog = true
+                } else {
+                    prefs.updateListenBrainzEnabled(enabled)
+                }
+            }
+        )
+        SettingsItemDivider()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { showListenBrainzSettingsDialog = true }
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Configure Token & Retry Queue",
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, fontSize = 15.sp),
+                    color = Color.White
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = if (settings.listenBrainzToken.isNotBlank()) "Token configured · Tap to test or flush" else "No token set",
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    color = Color.White.copy(alpha = 0.6f)
+                )
+            }
+            Icon(Icons.AutoMirrored.Filled.ArrowForwardIos, null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(16.dp))
+        }
+    }
+    if (showListenBrainzSettingsDialog) {
+        com.uta.wave.ui.library.ListenBrainzConfigDialog(
+            onDismiss = { showListenBrainzSettingsDialog = false }
+        )
+    }
+
     Spacer(modifier = Modifier.height(10.dp))
     SectionHeader("Data Purge")
 
@@ -4250,6 +5442,21 @@ private fun PrivacySettingsSection(context: Context, prefs: UserPreferences, set
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = "Clear Listening History", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = Color(0xFFEF4444))
                 Text(text = "Wipes history and listening time logs", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.6f))
+            }
+        }
+        SettingsItemDivider()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { showClearSearchHistoryDialog = true }
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(imageVector = Icons.Default.Delete, contentDescription = null, tint = Color(0xFFEF4444), modifier = Modifier.size(20.dp))
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = "Clear Search History", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = Color(0xFFEF4444))
+                Text(text = "Deletes saved recent search queries", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.6f))
             }
         }
     }
@@ -4344,6 +5551,160 @@ private fun StorageSettingsSection(context: Context, prefs: UserPreferences, set
             onCheckedChange = { prefs.updateDownloadOverWifiOnly(it) }
         )
     }
+
+    Spacer(modifier = Modifier.height(10.dp))
+    SectionHeader("Local Audio Scanner Filters")
+
+    val includedSet = remember(settings.localIncludedFoldersRaw) {
+        com.uta.wave.data.local.LocalScannerPolicy.decodeFolderSet(settings.localIncludedFoldersRaw)
+    }
+    val excludedSet = remember(settings.localExcludedFoldersRaw) {
+        com.uta.wave.data.local.LocalScannerPolicy.decodeFolderSet(settings.localExcludedFoldersRaw)
+    }
+    val includeTreeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val next = includedSet + uri.toString()
+            prefs.updateLocalIncludedFoldersRaw(com.uta.wave.data.local.LocalScannerPolicy.encodeFolderSet(next))
+        }
+    }
+    val excludeTreeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            val next = excludedSet + uri.toString()
+            prefs.updateLocalExcludedFoldersRaw(com.uta.wave.data.local.LocalScannerPolicy.encodeFolderSet(next))
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color(0xFF1E1522))
+            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = "Minimum Track Duration: ${settings.localMinDurationSec}s",
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = Color.White
+        )
+        Slider(
+            value = settings.localMinDurationSec.toFloat(),
+            onValueChange = { prefs.updateLocalMinDurationSec(it.toInt()) },
+            valueRange = 0f..120f,
+            colors = SliderDefaults.colors(
+                thumbColor = Color(0xFFF2AEC7),
+                activeTrackColor = Color(0xFFF2AEC7),
+                inactiveTrackColor = Color.White.copy(alpha = 0.16f)
+            )
+        )
+        SettingsToggleRow(
+            title = "Skip WhatsApp & System Sounds",
+            subtitle = "Exclude ringtones, alarms, notifications, and voice notes automatically",
+            checked = settings.localExcludeJunkFolders,
+            onCheckedChange = { prefs.updateLocalExcludeJunkFolders(it) }
+        )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                onClick = { includeTreeLauncher.launch(null) },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2C2230), contentColor = Color.White),
+                shape = RoundedCornerShape(50),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("+ Include SAF Folder", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Button(
+                onClick = { excludeTreeLauncher.launch(null) },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2C2230), contentColor = Color.White),
+                shape = RoundedCornerShape(50),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("+ Exclude Folder", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+
+        if (includedSet.isNotEmpty()) {
+            Text("Included SAF Folders:", color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp)
+            includedSet.forEach { folder ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF261C2E))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = com.uta.wave.data.local.LocalScannerPolicy.formatFolderDisplayLabel(folder),
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = {
+                            prefs.updateLocalIncludedFoldersRaw(
+                                com.uta.wave.data.local.LocalScannerPolicy.encodeFolderSet(includedSet - folder)
+                            )
+                        },
+                        modifier = Modifier.size(24.dp)
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "Remove", tint = Color(0xFFF2AEC7), modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
+
+        if (excludedSet.isNotEmpty()) {
+            Text("Excluded Folders:", color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp)
+            excludedSet.forEach { folder ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF2C1B22))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = com.uta.wave.data.local.LocalScannerPolicy.formatFolderDisplayLabel(folder),
+                        color = Color(0xFFFFB4AB),
+                        fontSize = 12.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = {
+                            prefs.updateLocalExcludedFoldersRaw(
+                                com.uta.wave.data.local.LocalScannerPolicy.encodeFolderSet(excludedSet - folder)
+                            )
+                        },
+                        modifier = Modifier.size(24.dp)
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "Remove", tint = Color(0xFFFFB4AB), modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
+
+        Button(
+            onClick = {
+                scope.launch {
+                    val found = com.uta.wave.data.local.LocalMediaScanner.scanAndPersistLocalTracks(context)
+                    Toast.makeText(context, "Scanned ${found.size} filtered local tracks", Toast.LENGTH_SHORT).show()
+                }
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF2AEC7), contentColor = Color(0xFF351225)),
+            shape = RoundedCornerShape(50),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Rescan Local Audio Now", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        }
+    }
 }
 
 // -------------------------------------------------------------------------
@@ -4356,8 +5717,238 @@ private fun BackupRestoreSettingsSection(context: Context, prefs: UserPreference
     val clipboardManager = LocalClipboardManager.current
     var restoreJsonInput by remember { mutableStateOf("") }
     var overwriteOption by remember { mutableStateOf(false) }
+    var isBusy by remember { mutableStateOf(false) }
+    var statusText by remember { mutableStateOf<String?>(null) }
+    var lastAutoBackupMs by remember { mutableStateOf(BackupRestoreManager.getLastAutoBackupTimestampMs(context)) }
 
-    SectionHeader("Export Data")
+    var pendingCsvLines by remember { mutableStateOf<List<String>>(emptyList()) }
+    var csvDialogState by remember { mutableStateOf<CsvImportState?>(null) }
+    var isPlaylistImporting by remember { mutableStateOf(false) }
+    var importProgressFraction by remember { mutableStateOf(0f) }
+    var importProgressText by remember { mutableStateOf("") }
+
+    val exportZipLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                isBusy = true
+                val res = BackupRestoreManager.exportZipToUri(context, uri)
+                statusText = res.getOrElse { "Export failed: ${it.message}" }
+                Toast.makeText(context, statusText, Toast.LENGTH_SHORT).show()
+                isBusy = false
+            }
+        }
+    }
+
+    val restoreArchiveLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                isBusy = true
+                val outcome = BackupRestoreManager.restoreFromUri(context, uri, overwriteOption)
+                statusText = outcome.message
+                Toast.makeText(context, outcome.message, Toast.LENGTH_SHORT).show()
+                isBusy = false
+            }
+        }
+    }
+
+    val importCsvLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val (plName, lines) = BackupRestoreManager.readLinesFromUri(context, uri)
+            if (lines.isEmpty()) {
+                Toast.makeText(context, "Selected CSV file is empty", Toast.LENGTH_SHORT).show()
+            } else {
+                pendingCsvLines = lines
+                csvDialogState = BackupCodec.buildCsvPreviewState(lines, plName)
+            }
+        }
+    }
+
+    val importM3uLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                isPlaylistImporting = true
+                val (plName, lines) = BackupRestoreManager.readLinesFromUri(context, uri)
+                val candidates = BackupCodec.parseM3uLines(lines)
+                if (candidates.isEmpty()) {
+                    Toast.makeText(context, "No tracks found in M3U file", Toast.LENGTH_SHORT).show()
+                } else {
+                    statusText = "Matching ${candidates.size} tracks for '$plName'..."
+                    val result = BackupRestoreManager.importCandidatesIntoPlaylist(
+                        context = context,
+                        playlistName = plName,
+                        candidates = candidates
+                    ) { done, total ->
+                        statusText = "Matching M3U tracks ($done / $total)..."
+                    }
+                    statusText = "Imported ${result.matchedCount}/${result.totalCount} tracks into '${result.playlistName}'"
+                    Toast.makeText(context, statusText, Toast.LENGTH_LONG).show()
+                }
+                isPlaylistImporting = false
+            }
+        }
+    }
+
+    SectionHeader("Full ZIP Backup & Archive")
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color(0xFF1E1522))
+            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = "Create or restore a full .backup ZIP archive containing your playlists, favorites, history, and all app preferences.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Color.White.copy(alpha = 0.72f)
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                enabled = !isBusy,
+                onClick = {
+                    val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmm", java.util.Locale.US).format(java.util.Date())
+                    exportZipLauncher.launch("utawave_backup_$stamp.backup")
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF2AEC7), contentColor = Color(0xFF351225)),
+                shape = RoundedCornerShape(50),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Export .backup", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
+            Button(
+                enabled = !isBusy,
+                onClick = { restoreArchiveLauncher.launch(arrayOf("*/*")) },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2C2230), contentColor = Color.White),
+                shape = RoundedCornerShape(50),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Restore ZIP/JSON", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+            }
+        }
+        if (!statusText.isNullOrBlank()) {
+            Text(text = statusText.orEmpty(), style = MaterialTheme.typography.bodySmall, color = Color(0xFFF2AEC7))
+        }
+    }
+
+    Spacer(modifier = Modifier.height(10.dp))
+    SectionHeader("Auto-Backup Schedule")
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color(0xFF1E1522))
+            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("OFF", "WEEKLY", "MONTHLY").forEach { mode ->
+                val selected = settings.autoBackupSchedule.equals(mode, ignoreCase = true)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (selected) Color(0xFFF2AEC7) else Color(0xFF2C2230))
+                        .clickable {
+                            prefs.updateAutoBackupSchedule(mode)
+                            AutoBackupWorker.schedule(context, mode)
+                            Toast.makeText(context, "Auto-backup set to $mode", Toast.LENGTH_SHORT).show()
+                        }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = mode,
+                        color = if (selected) Color(0xFF351225) else Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val lastLabel = if (lastAutoBackupMs > 0L) {
+                "Last snapshot: " + java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.US).format(java.util.Date(lastAutoBackupMs))
+            } else {
+                "No automatic snapshot saved yet"
+            }
+            Text(text = lastLabel, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.65f))
+            Button(
+                enabled = !isBusy,
+                onClick = {
+                    scope.launch {
+                        isBusy = true
+                        val file = BackupRestoreManager.createLocalAutoBackupZip(context)
+                        lastAutoBackupMs = BackupRestoreManager.getLastAutoBackupTimestampMs(context)
+                        statusText = if (file != null) "Snapshot saved: ${file.name}" else "Snapshot failed"
+                        Toast.makeText(context, statusText, Toast.LENGTH_SHORT).show()
+                        isBusy = false
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2C2230), contentColor = Color.White),
+                shape = RoundedCornerShape(50)
+            ) {
+                Text("Run Now", fontSize = 11.sp)
+            }
+        }
+    }
+
+    Spacer(modifier = Modifier.height(10.dp))
+    SectionHeader("Import Playlists (CSV / M3U)")
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color(0xFF1E1522))
+            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = "Import playlists from CSV spreadsheets with interactive column mapping or standard M3U/M3U8 files.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Color.White.copy(alpha = 0.72f)
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                enabled = !isPlaylistImporting,
+                onClick = { importCsvLauncher.launch(arrayOf("text/*", "text/csv", "application/vnd.ms-excel")) },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2C2230), contentColor = Color.White),
+                shape = RoundedCornerShape(50),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Import CSV", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+            }
+            Button(
+                enabled = !isPlaylistImporting,
+                onClick = { importM3uLauncher.launch(arrayOf("audio/x-mpegurl", "application/vnd.apple.mpegurl", "text/*", "*/*")) },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2C2230), contentColor = Color.White),
+                shape = RoundedCornerShape(50),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Import M3U", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+            }
+        }
+    }
+
+    Spacer(modifier = Modifier.height(10.dp))
+    SectionHeader("Export Data (JSON)")
 
     Column(
         modifier = Modifier
@@ -4468,6 +6059,41 @@ private fun BackupRestoreSettingsSection(context: Context, prefs: UserPreference
             Text("Restore Now", fontWeight = FontWeight.Bold, fontSize = 13.sp)
         }
     }
+
+    csvDialogState?.let { dialogState ->
+        CsvColumnMappingDialog(
+            isVisible = true,
+            initialState = dialogState,
+            isImporting = isPlaylistImporting,
+            progressFraction = importProgressFraction,
+            progressText = importProgressText,
+            onDismiss = {
+                csvDialogState = null
+                pendingCsvLines = emptyList()
+            },
+            onConfirm = { mappedState, targetPlaylistName ->
+                scope.launch {
+                    isPlaylistImporting = true
+                    importProgressFraction = 0f
+                    importProgressText = "Parsing CSV rows..."
+                    val candidates = BackupCodec.extractCsvCandidates(pendingCsvLines, mappedState)
+                    val res = BackupRestoreManager.importCandidatesIntoPlaylist(
+                        context = context,
+                        playlistName = targetPlaylistName,
+                        candidates = candidates
+                    ) { done, total ->
+                        importProgressFraction = if (total > 0) done.toFloat() / total.toFloat() else 1f
+                        importProgressText = "Matching track $done of $total..."
+                    }
+                    isPlaylistImporting = false
+                    csvDialogState = null
+                    pendingCsvLines = emptyList()
+                    statusText = "Imported ${res.matchedCount}/${res.totalCount} tracks into '${res.playlistName}'"
+                    Toast.makeText(context, statusText, Toast.LENGTH_LONG).show()
+                }
+            }
+        )
+    }
 }
 
 // -------------------------------------------------------------------------
@@ -4475,8 +6101,14 @@ private fun BackupRestoreSettingsSection(context: Context, prefs: UserPreference
 // -------------------------------------------------------------------------
 @Composable
 private fun SystemUpdateSettingsSection(context: Context) {
+    val appUpdateManager = remember { com.uta.wave.data.update.AppUpdateManager.getInstance(context) }
+    val availableUpdate by appUpdateManager.availableUpdate.collectAsState()
+    val currentVersionName = remember { appUpdateManager.getCurrentVersionName() }
+    val currentVersionCode = remember { appUpdateManager.getCurrentVersionCode() }
+
     var isChecking by remember { mutableStateOf(false) }
     var updateResult by remember { mutableStateOf<String?>(null) }
+    var isErrorResult by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -4492,7 +6124,7 @@ private fun SystemUpdateSettingsSection(context: Context) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column {
                     Text(text = "UTA-wave", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold), color = Color.White)
-                    Text(text = "Version 1.1.0 â€¢ Build 20261024", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.6f))
+                    Text(text = "Version $currentVersionName • Build $currentVersionCode", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.6f))
                 }
                 Box(
                     modifier = Modifier
@@ -4500,18 +6132,38 @@ private fun SystemUpdateSettingsSection(context: Context) {
                         .background(Color(0xFFF2AEC7).copy(alpha = 0.2f))
                         .padding(horizontal = 10.dp, vertical = 5.dp)
                 ) {
-                    Text(text = "Up to date", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = Color(0xFFF2AEC7))
+                    Text(
+                        text = if (availableUpdate != null) "Update v${availableUpdate?.versionName}" else "Up to date",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = Color(0xFFF2AEC7)
+                    )
                 }
             }
             Spacer(modifier = Modifier.height(14.dp))
             Button(
+                enabled = !isChecking,
                 onClick = {
                     isChecking = true
                     updateResult = null
-                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    isErrorResult = false
+                    appUpdateManager.checkForUpdateResult(silent = false) { outcome ->
                         isChecking = false
-                        updateResult = "You are on the latest version of UTA-wave!"
-                    }, 1200)
+                        when (outcome) {
+                            is com.uta.wave.data.update.UpdateCheckResult.UpdateAvailable -> {
+                                isErrorResult = false
+                                updateResult = "Update v${outcome.info.versionName} is ready to download."
+                                appUpdateManager.requestDialog()
+                            }
+                            is com.uta.wave.data.update.UpdateCheckResult.UpToDate -> {
+                                isErrorResult = false
+                                updateResult = "You are on the latest version (v$currentVersionName)!"
+                            }
+                            is com.uta.wave.data.update.UpdateCheckResult.Failed -> {
+                                isErrorResult = true
+                                updateResult = "Could not check updates: ${outcome.reason}"
+                            }
+                        }
+                    }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF2AEC7), contentColor = Color(0xFF351225)),
                 shape = RoundedCornerShape(50)
@@ -4527,13 +6179,17 @@ private fun SystemUpdateSettingsSection(context: Context) {
             }
             if (updateResult != null) {
                 Spacer(modifier = Modifier.height(8.dp))
-                Text(text = updateResult!!, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = Color(0xFF10B981))
+                Text(
+                    text = updateResult!!,
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (isErrorResult) Color(0xFFF87171) else Color(0xFF10B981)
+                )
             }
         }
     }
 
     Spacer(modifier = Modifier.height(10.dp))
-    SectionHeader("Changelog (v1.1.0)")
+    SectionHeader("Release Highlights (v$currentVersionName)")
 
     Column(
         modifier = Modifier
@@ -4671,8 +6327,13 @@ private fun SupportedLinksSettingsSection(
 // 11. ABOUT SETTINGS SECTION
 // -------------------------------------------------------------------------
 @Composable
-private fun AboutSettingsSection(context: Context) {
+private fun AboutSettingsSection(
+    context: Context,
+    onOpenServiceUptime: () -> Unit = {}
+) {
     var showLicensesDialog by remember { mutableStateOf(false) }
+    val appUpdateManager = remember { com.uta.wave.data.update.AppUpdateManager.getInstance(context) }
+    val currentVersion = remember { appUpdateManager.getCurrentVersionName() }
 
     if (showLicensesDialog) {
         AlertDialog(
@@ -4723,7 +6384,7 @@ private fun AboutSettingsSection(context: Context) {
         }
         Spacer(modifier = Modifier.height(12.dp))
         Text(text = "UTA-wave", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold), color = Color.White)
-        Text(text = "A Universe of Music • v1.1.8", style = MaterialTheme.typography.bodySmall, color = Color(0xFFF2AEC7))
+        Text(text = "A Universe of Music • v$currentVersion", style = MaterialTheme.typography.bodySmall, color = Color(0xFFF2AEC7))
         Spacer(modifier = Modifier.height(16.dp))
         Text(
             text = "A cinematic, dark, futuristic music streaming platform built with Next.js architecture principles, ExoPlayer lossless audio, dynamic ambient flow lyrics, and Echo Music interface design.",
@@ -4731,6 +6392,13 @@ private fun AboutSettingsSection(context: Context) {
             color = Color.White.copy(alpha = 0.7f)
         )
     }
+
+    Spacer(modifier = Modifier.height(10.dp))
+
+    BuildInfoAndChangelogCard(
+        context = context,
+        onOpenServiceUptime = onOpenServiceUptime
+    )
 
     Spacer(modifier = Modifier.height(10.dp))
 
@@ -5014,4 +6682,524 @@ private fun calculateDirSizeMb(dir: File): String {
     }
     val mb = bytes.toDouble() / (1024 * 1024)
     return String.format("%.1f", mb)
+}
+
+@Composable
+private fun ExtensionsModulesSettingsSection(
+    context: Context,
+    prefs: UserPreferences,
+    settings: AppSettings
+) {
+    val extensionManager = remember { ExtensionManager.getInstance(context) }
+    val moduleManager = remember { ModuleManager.getInstance(context) }
+    val addons by extensionManager.addonsFlow.collectAsState()
+    val installedModules by moduleManager.installedModulesFlow.collectAsState()
+    val savedIndexUrl by moduleManager.indexUrlFlow.collectAsState()
+    val scope = rememberCoroutineScope()
+    val currentAccent = remember(settings.accentColorHex) {
+        runCatching { Color(android.graphics.Color.parseColor(settings.accentColorHex)) }
+            .getOrDefault(Color(0xFFF2AEC7))
+    }
+
+    var showAddAddonDialog by remember { mutableStateOf(false) }
+    var showProviderDialog by remember { mutableStateOf(false) }
+    var showModuleIndexDialog by remember { mutableStateOf(false) }
+    var addonNameInput by remember { mutableStateOf("") }
+    var addonUrlInput by remember { mutableStateOf("") }
+    var indexUrlInput by remember(savedIndexUrl) { mutableStateOf(savedIndexUrl) }
+    var catalogModules by remember { mutableStateOf<List<SpineModule>>(emptyList()) }
+    var isFetchingIndex by remember { mutableStateOf(false) }
+    var installingModuleId by remember { mutableStateOf<String?>(null) }
+    var isAddingAddon by remember { mutableStateOf(false) }
+    var addonTestStatus by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var moduleTestStatus by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+
+    val localJsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val rawJs = runCatching {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                }.getOrNull()
+                if (rawJs.isNullOrBlank()) {
+                    Toast.makeText(context, "Could not read selected JS file", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                val fileName = Uri.decode(uri.lastPathSegment ?: "module.js").substringAfterLast('/')
+                moduleManager.installLocalJs(fileName.removeSuffix(".js"), rawJs).fold(
+                    onSuccess = {
+                        Toast.makeText(context, "Installed QuickJS module: ${it.module.name}", Toast.LENGTH_SHORT).show()
+                    },
+                    onFailure = {
+                        Toast.makeText(context, "Module load failed: ${it.message}", Toast.LENGTH_LONG).show()
+                    }
+                )
+            }
+        }
+    }
+
+    if (showModuleIndexDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!isFetchingIndex) showModuleIndexDialog = false },
+            title = { Text("Community Module Index (QuickJS)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = indexUrlInput,
+                        onValueChange = { indexUrlInput = it },
+                        label = { Text("Index JSON URL") },
+                        placeholder = { Text("https://example.com/modules.json") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = currentAccent,
+                            unfocusedBorderColor = CardBorder
+                        )
+                    )
+                    Button(
+                        enabled = indexUrlInput.isNotBlank() && !isFetchingIndex,
+                        onClick = {
+                            isFetchingIndex = true
+                            scope.launch {
+                                moduleManager.fetchIndex(indexUrlInput).fold(
+                                    onSuccess = { list ->
+                                        catalogModules = list
+                                        if (list.isEmpty()) {
+                                            Toast.makeText(context, "No compatible modules found in index", Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                    onFailure = { err ->
+                                        Toast.makeText(context, "Index fetch failed: ${err.message}", Toast.LENGTH_LONG).show()
+                                    }
+                                )
+                                isFetchingIndex = false
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = currentAccent, contentColor = Color.Black),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (isFetchingIndex) "Fetching..." else "Fetch Index", fontWeight = FontWeight.Bold)
+                    }
+                    if (catalogModules.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().height(200.dp).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            catalogModules.forEach { mod ->
+                                val alreadyInstalled = installedModules.any { it.module.id == mod.id }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.06f)).padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(mod.name, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                        val meta = listOfNotNull(
+                                            mod.author.takeIf { it.isNotBlank() },
+                                            mod.version.takeIf { it.isNotBlank() }?.let { "v$it" },
+                                            mod.tags.take(2).joinToString(" • ").takeIf { it.isNotBlank() }
+                                        ).joinToString(" · ")
+                                        if (meta.isNotBlank()) {
+                                            Text(meta, color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
+                                        }
+                                    }
+                                    TextButton(
+                                        enabled = installingModuleId == null,
+                                        onClick = {
+                                            installingModuleId = mod.id
+                                            scope.launch {
+                                                moduleManager.installFromIndex(mod, indexUrlInput).fold(
+                                                    onSuccess = { Toast.makeText(context, "Installed ${mod.name}", Toast.LENGTH_SHORT).show() },
+                                                    onFailure = { Toast.makeText(context, "Install failed: ${it.message}", Toast.LENGTH_LONG).show() }
+                                                )
+                                                installingModuleId = null
+                                            }
+                                        }
+                                    ) {
+                                        Text(
+                                            when {
+                                                installingModuleId == mod.id -> "..."
+                                                alreadyInstalled -> "Reinstall"
+                                                else -> "Install"
+                                            },
+                                            color = currentAccent,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showModuleIndexDialog = false }) {
+                    Text("Done", color = currentAccent)
+                }
+            },
+            containerColor = Color(0xFF221726),
+            shape = RoundedCornerShape(24.dp)
+        )
+    }
+
+    if (showAddAddonDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!isAddingAddon) showAddAddonDialog = false },
+            title = { Text("Add HTTP Audio Addon", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Connect a Stremio/BitChord-compatible HTTP audio endpoint supporting /manifest.json, /search?q=..., and /stream/:id.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.7f)
+                    )
+                    OutlinedTextField(
+                        value = addonUrlInput,
+                        onValueChange = { addonUrlInput = it },
+                        label = { Text("Base URL") },
+                        placeholder = { Text("https://example.vercel.app") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = currentAccent,
+                            unfocusedBorderColor = CardBorder
+                        )
+                    )
+                    OutlinedTextField(
+                        value = addonNameInput,
+                        onValueChange = { addonNameInput = it },
+                        label = { Text("Display Name (optional)") },
+                        placeholder = { Text("Auto-detected from manifest.json") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = currentAccent,
+                            unfocusedBorderColor = CardBorder
+                        )
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = addonUrlInput.isNotBlank() && !isAddingAddon,
+                    onClick = {
+                        isAddingAddon = true
+                        val rawName = addonNameInput
+                        val rawUrl = addonUrlInput
+                        scope.launch {
+                            val added = extensionManager.addAddon(rawName, rawUrl)
+                            isAddingAddon = false
+                            if (added != null) {
+                                addonNameInput = ""
+                                addonUrlInput = ""
+                                showAddAddonDialog = false
+                                Toast.makeText(context, "Added ${added.name}", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(context, "Invalid addon URL", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                ) {
+                    Text(if (isAddingAddon) "Adding..." else "Add", color = currentAccent, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !isAddingAddon, onClick = { showAddAddonDialog = false }) {
+                    Text("Cancel", color = Color.White.copy(alpha = 0.7f))
+                }
+            },
+            containerColor = Color(0xFF221726),
+            shape = RoundedCornerShape(24.dp)
+        )
+    }
+
+    if (showProviderDialog) {
+        val enabledAddons = addons.filter { it.enabled }
+        AlertDialog(
+            onDismissRequest = { showProviderDialog = false },
+            title = { Text("Preferred Audio Addon", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp) },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    val options = listOf("" to "Automatic (Try all enabled addons)") +
+                        enabledAddons.map { it.id to it.name }
+                    options.forEach { (id, label) ->
+                        val isSelected = settings.preferredAudioAddonId == id
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    prefs.updatePreferredAudioAddonId(id)
+                                    showProviderDialog = false
+                                }
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = isSelected,
+                                onClick = {
+                                    prefs.updatePreferredAudioAddonId(id)
+                                    showProviderDialog = false
+                                },
+                                colors = RadioButtonDefaults.colors(selectedColor = currentAccent, unselectedColor = Color.White.copy(alpha = 0.5f))
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(label, color = Color.White, fontSize = 14.sp)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showProviderDialog = false }) {
+                    Text("Close", color = currentAccent)
+                }
+            },
+            containerColor = Color(0xFF221726),
+            shape = RoundedCornerShape(24.dp)
+        )
+    }
+
+    SectionHeader("HTTP Addon Routing")
+    SettingsGroupCard {
+        SettingsToggleRow(
+            title = "Prefer Extension Audio",
+            subtitle = "Try enabled HTTP addons before YouTube/InnerTube when playing songs",
+            checked = settings.preferExtensionAudio,
+            onCheckedChange = { prefs.updatePreferExtensionAudio(it) }
+        )
+        SettingsItemDivider()
+
+        val selectedAddonName = remember(addons, settings.preferredAudioAddonId) {
+            addons.firstOrNull { it.id == settings.preferredAudioAddonId && it.enabled }?.name
+                ?: "Automatic (All enabled addons)"
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { showProviderDialog = true }
+                .padding(horizontal = 16.dp, vertical = 13.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Preferred Addon Provider",
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, fontSize = 15.sp),
+                    color = Color.White
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    selectedAddonName,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    color = currentAccent
+                )
+            }
+            Icon(Icons.AutoMirrored.Filled.ArrowForwardIos, null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(16.dp))
+        }
+    }
+
+    SectionHeader("Configured HTTP Addons (${addons.size})")
+    SettingsGroupCard {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { showAddAddonDialog = true }
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Add, contentDescription = null, tint = currentAccent, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(10.dp))
+                Column {
+                    Text("Add HTTP Addon Endpoint", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                    Text("Auto-detects manifest name & BitChord prefixes", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                }
+            }
+            Icon(Icons.AutoMirrored.Filled.ArrowForwardIos, null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(16.dp))
+        }
+
+        if (addons.isEmpty()) {
+            SettingsItemDivider()
+            Text(
+                "No HTTP addons configured yet. Built-in YouTube, Monochrome FLAC, and JioSaavn continue working automatically.",
+                color = Color.White.copy(alpha = 0.55f),
+                fontSize = 12.sp,
+                modifier = Modifier.padding(16.dp)
+            )
+        } else {
+            addons.forEach { addon ->
+                SettingsItemDivider()
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(addon.name, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            Text(addon.url, color = Color.White.copy(alpha = 0.58f), fontSize = 12.sp)
+                            addonTestStatus[addon.id]?.let { status ->
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(status, color = currentAccent, fontSize = 11.sp)
+                            }
+                        }
+                        IconButton(
+                            onClick = {
+                                addonTestStatus = addonTestStatus + (addon.id to "Testing...")
+                                scope.launch {
+                                    val result = extensionManager.testEndpoint(addon.url)
+                                    val msg = result.fold(onSuccess = { it }, onFailure = { "Error: ${it.message}" })
+                                    addonTestStatus = addonTestStatus + (addon.id to msg)
+                                }
+                            }
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Test addon", tint = currentAccent)
+                        }
+                        IconButton(
+                            onClick = {
+                                if (settings.preferredAudioAddonId == addon.id) {
+                                    prefs.updatePreferredAudioAddonId("")
+                                }
+                                extensionManager.removeAddon(addon.id)
+                            }
+                        ) {
+                            Icon(Icons.Default.Delete, contentDescription = "Remove addon", tint = Color(0xFFF87171))
+                        }
+                        Switch(
+                            checked = addon.enabled,
+                            onCheckedChange = { extensionManager.toggleAddon(addon.id, it) },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = currentAccent
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    SectionHeader("Community JS Modules (QuickJS Sandbox · ${installedModules.size})")
+    SettingsGroupCard {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { localJsLauncher.launch(arrayOf("application/javascript", "text/javascript", "text/plain", "*/*")) }
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Add, contentDescription = null, tint = currentAccent, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(10.dp))
+                Column {
+                    Text("Import Local .js Plugin", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                    Text("Runs isolated inside QuickJS with timeouts & HTTP-only fetch", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                }
+            }
+            Icon(Icons.AutoMirrored.Filled.ArrowForwardIos, null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(16.dp))
+        }
+        SettingsItemDivider()
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { showModuleIndexDialog = true }
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.CloudDownload, contentDescription = null, tint = currentAccent, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(10.dp))
+                Column {
+                    Text("Fetch Module Index URL", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                    Text(
+                        savedIndexUrl.ifBlank { "Browse & install compatible QuickJS module repositories" },
+                        color = Color.White.copy(alpha = 0.6f),
+                        fontSize = 12.sp
+                    )
+                }
+            }
+            Icon(Icons.AutoMirrored.Filled.ArrowForwardIos, null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(16.dp))
+        }
+
+        if (installedModules.isNotEmpty()) {
+            installedModules.forEachIndexed { idx, item ->
+                SettingsItemDivider()
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("${idx + 1}. ${item.module.name}", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            val sub = listOfNotNull(
+                                item.module.author.takeIf { it.isNotBlank() },
+                                item.module.version.takeIf { it.isNotBlank() }?.let { "v$it" },
+                                item.module.tags.joinToString(" • ").takeIf { it.isNotBlank() }
+                            ).joinToString(" · ")
+                            if (sub.isNotBlank()) {
+                                Text(sub, color = Color.White.copy(alpha = 0.58f), fontSize = 12.sp)
+                            }
+                            moduleTestStatus[item.module.id]?.let { status ->
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(status, color = currentAccent, fontSize = 11.sp)
+                            }
+                        }
+                        IconButton(
+                            enabled = idx > 0,
+                            onClick = { moduleManager.movePriority(item.module.id, -1) }
+                        ) {
+                            Icon(
+                                Icons.Default.KeyboardArrowUp,
+                                contentDescription = "Move up",
+                                tint = if (idx > 0) Color.White else Color.White.copy(alpha = 0.25f)
+                            )
+                        }
+                        IconButton(
+                            enabled = idx < installedModules.lastIndex,
+                            onClick = { moduleManager.movePriority(item.module.id, 1) }
+                        ) {
+                            Icon(
+                                Icons.Default.KeyboardArrowDown,
+                                contentDescription = "Move down",
+                                tint = if (idx < installedModules.lastIndex) Color.White else Color.White.copy(alpha = 0.25f)
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                moduleTestStatus = moduleTestStatus + (item.module.id to "Testing sandbox...")
+                                scope.launch {
+                                    val result = moduleManager.testModule(item.module.id)
+                                    val msg = result.fold(onSuccess = { it }, onFailure = { "Error: ${it.message}" })
+                                    moduleTestStatus = moduleTestStatus + (item.module.id to msg)
+                                }
+                            }
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Test module", tint = currentAccent)
+                        }
+                        IconButton(onClick = { moduleManager.removeModule(item.module.id) }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Remove module", tint = Color(0xFFF87171))
+                        }
+                        Switch(
+                            checked = item.enabled,
+                            onCheckedChange = { moduleManager.toggleModule(item.module.id, it) },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = currentAccent
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

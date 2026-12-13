@@ -268,12 +268,34 @@ fun GlassEffectSettingsScreen(
             GlassSectionHeader("Floating Navigation Bar")
             GlassSettingsCard {
                 GlassToggleItem(
+                    title = "Use Floating Navigation Bar",
+                    subtitle = if (settings.useFloatingNavBar) "Floating glass pill navigation enabled" else "Classic docked bottom navigation bar",
+                    icon = Icons.Default.Navigation,
+                    accentColor = currentAccent,
+                    checked = settings.useFloatingNavBar,
+                    onCheckedChange = { userPrefs.updateUseFloatingNavBar(it) }
+                )
+
+                GlassDivider()
+
+                GlassToggleItem(
                     title = "Compact Dynamic Capsule",
                     subtitle = if (settings.navBarPillCompact) "Compact dynamic capsule layout" else "Full-width stadium floating bar",
                     icon = Icons.Default.Navigation,
                     accentColor = currentAccent,
                     checked = settings.navBarPillCompact,
                     onCheckedChange = { userPrefs.updateNavBarPillCompact(it) }
+                )
+
+                GlassDivider()
+
+                GlassToggleItem(
+                    title = "Live-Mesh App Background",
+                    subtitle = "Drifting accent ambient glow behind screens & glass surfaces",
+                    icon = Icons.Default.AutoAwesome,
+                    accentColor = currentAccent,
+                    checked = settings.useLiveMeshBackground,
+                    onCheckedChange = { userPrefs.updateUseLiveMeshBackground(it) }
                 )
 
                 GlassDivider()

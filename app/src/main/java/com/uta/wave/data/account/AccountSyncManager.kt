@@ -2,6 +2,7 @@ package com.uta.wave.data.account
 
 import android.content.Context
 import com.uta.wave.data.innertube.InnerTubeClient
+import com.uta.wave.data.innertube.TrackItem
 import com.uta.wave.data.local.LocalDatabase
 import com.uta.wave.player.AppLogger
 import kotlinx.coroutines.CoroutineScope
@@ -31,6 +32,7 @@ class AccountSyncManager private constructor(private val appContext: Context) {
     companion object {
         private const val PREFS_SYNC = "uta_wave_sync_prefs"
         private const val KEY_LAST_SYNC = "last_sync_timestamp"
+        private const val KEY_FOLLOWED_ARTISTS = "followed_artist_ids"
 
         @Volatile
         private var INSTANCE: AccountSyncManager? = null
@@ -87,7 +89,26 @@ class AccountSyncManager private constructor(private val appContext: Context) {
             // Purge any unwanted YouTube system playlists (Shorts, Episodes, Liked Songs)
             localDatabase.purgeSystemPlaylists()
 
-            // 1. Fetch remote playlists FIRST to know existing cloud playlists
+            // 1. Fetch & bi-directionally merge Liked Music ("LM" / "FEmusic_liked_videos")
+            _syncState.value = AccountSyncState.Syncing("Syncing Liked Music from Google Account...")
+            try {
+                val remoteLiked = innerTube.fetchLikedMusicTracks()
+                val (addedLocally, localOnlyToPush) = localDatabase.mergeSyncedFavorites(remoteLiked)
+                likedCount = remoteLiked.size
+                if (localOnlyToPush.isNotEmpty()) {
+                    AppLogger.i("AccountSyncManager: Pushing ${localOnlyToPush.size} local likes to YouTube Music...")
+                    for (localFav in localOnlyToPush.take(50)) {
+                        try {
+                            innerTube.setTrackLikeStatus(localFav.videoId, true)
+                        } catch (_: Exception) {}
+                    }
+                }
+                AppLogger.i("AccountSyncManager: Liked Music synced (remote=${remoteLiked.size}, newLocal=$addedLocally)")
+            } catch (e: Exception) {
+                AppLogger.w("AccountSyncManager: Liked Music sync error: ${e.message}")
+            }
+
+            // 1b. Fetch remote playlists FIRST to know existing cloud playlists
             _syncState.value = AccountSyncState.Syncing("Fetching remote playlists from Google Account...")
             val remotePlaylists = try {
                 innerTube.fetchUserPlaylists()
@@ -290,6 +311,46 @@ class AccountSyncManager private constructor(private val appContext: Context) {
         scope.launch {
             syncAll()
         }
+    }
+
+    /** Pushes a single favorite/like toggle asynchronously when authenticated. */
+    fun pushFavoriteToggle(track: TrackItem, isLiked: Boolean) {
+        if (!InnerTubeClient.isRemoteSyncableTrack(track)) return
+        val accountManager = AccountManager.getInstance(appContext)
+        val profile = accountManager.currentProfile
+        if (!profile.isLoggedIn || profile.cookie.isNullOrBlank()) return
+        scope.launch {
+            try {
+                InnerTubeClient.authCookie = profile.cookie
+                InnerTubeClient.authSapisid = profile.sapisid
+                InnerTubeClient().setTrackLikeStatus(track.videoId, isLiked)
+            } catch (e: Exception) {
+                AppLogger.d("AccountSyncManager.pushFavoriteToggle ignored: ${e.message}")
+            }
+        }
+    }
+
+    fun isArtistSubscribed(channelId: String): Boolean {
+        if (channelId.isBlank()) return false
+        val set = prefs.getStringSet(KEY_FOLLOWED_ARTISTS, emptySet()) ?: emptySet()
+        return channelId in set
+    }
+
+    suspend fun toggleArtistSubscription(channelId: String): Result<Boolean> = withContext(Dispatchers.IO) {
+        if (channelId.isBlank()) return@withContext Result.failure(IllegalArgumentException("Missing channel ID"))
+        val currentSet = (prefs.getStringSet(KEY_FOLLOWED_ARTISTS, emptySet()) ?: emptySet()).toMutableSet()
+        val nextSubscribed = channelId !in currentSet
+        if (nextSubscribed) currentSet.add(channelId) else currentSet.remove(channelId)
+        prefs.edit().putStringSet(KEY_FOLLOWED_ARTISTS, currentSet).apply()
+
+        val accountManager = AccountManager.getInstance(appContext)
+        val profile = accountManager.currentProfile
+        if (profile.isLoggedIn && !profile.cookie.isNullOrBlank()) {
+            InnerTubeClient.authCookie = profile.cookie
+            InnerTubeClient.authSapisid = profile.sapisid
+            InnerTubeClient().setChannelSubscription(channelId, nextSubscribed)
+        }
+        Result.success(nextSubscribed)
     }
 
     /**

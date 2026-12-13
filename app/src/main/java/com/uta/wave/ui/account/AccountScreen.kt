@@ -29,11 +29,14 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Token
 import androidx.compose.material3.CircularProgressIndicator
@@ -80,7 +83,6 @@ import com.uta.wave.data.account.AccountManager
  * 1. SWITCH ACCOUNTS: Circular YouTube Avatar, Name ("Namikaze aftab"), "Log out" pill button, "+ Add another account"
  * 2. LOGIN WITH TOKEN: Cube icon + "Tap to show token" with clipboard copy dialog
  * 3. PLAYER & CONTENT: "More content" toggle, "Auto sync with account" toggle
- * 4. INTEGRATIONS: "Discord" - Manage Discord Integration
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -100,6 +102,23 @@ fun AccountScreen(
 
     var showSignInDialog by remember { mutableStateOf(false) }
     var showTokenDialog by remember { mutableStateOf(false) }
+    var showCloudLibraries by remember { mutableStateOf(false) }
+    var showSpotifySession by remember { mutableStateOf(false) }
+    var showWaveConnect by remember { mutableStateOf(false) }
+    var showListenBrainzDialog by remember { mutableStateOf(false) }
+    val waveConnectManager = remember(context) { com.uta.wave.connect.WaveConnectManager.getInstance(context) }
+    val waveConnectPairedName by waveConnectManager.pairedPeerName.collectAsState()
+    val userPrefs = remember { com.uta.wave.data.preferences.UserPreferences.getInstance(context) }
+    val appSettings by userPrefs.settingsFlow.collectAsState()
+    val spotifyManager = remember { com.uta.wave.data.spotify.SpotifySessionManager.getInstance(context) }
+    val spotifySession by spotifyManager.session.collectAsState()
+    val lbManager = remember { com.uta.wave.data.scrobble.ListenBrainzManager.getInstance(context) }
+    val lbStatus by lbManager.status.collectAsState()
+    val cloudManager = remember { com.uta.wave.data.cloud.CloudLibraryManager.getInstance(context) }
+    val subConnected by cloudManager.subsonicConnected.collectAsState()
+    val subServer by cloudManager.subsonicServerUrl.collectAsState()
+    val jfConnected by cloudManager.jellyfinConnected.collectAsState()
+    val jfServer by cloudManager.jellyfinServerUrl.collectAsState()
 
     BackHandler(enabled = showSignInDialog) {
         showSignInDialog = false
@@ -107,7 +126,16 @@ fun AccountScreen(
     BackHandler(enabled = showTokenDialog) {
         showTokenDialog = false
     }
-    BackHandler(enabled = !showSignInDialog && !showTokenDialog) {
+    BackHandler(enabled = showCloudLibraries) {
+        showCloudLibraries = false
+    }
+    BackHandler(enabled = showSpotifySession) {
+        showSpotifySession = false
+    }
+    BackHandler(enabled = showWaveConnect) {
+        showWaveConnect = false
+    }
+    BackHandler(enabled = !showSignInDialog && !showTokenDialog && !showCloudLibraries && !showSpotifySession && !showWaveConnect) {
         onBack()
     }
 
@@ -116,6 +144,30 @@ fun AccountScreen(
         if (profile.isLoggedIn) {
             accountManager.refreshProfileFromYouTube()
         }
+    }
+
+    if (showCloudLibraries) {
+        com.uta.wave.ui.cloud.CloudLibraryScreen(
+            onPlayTrack = { track, queue ->
+                com.uta.wave.player.PlaybackManager.getInstance(context).playTrack(track, queue)
+            },
+            onBack = { showCloudLibraries = false }
+        )
+        return
+    }
+
+    if (showSpotifySession) {
+        com.uta.wave.ui.library.SpotifyConnectedLibraryScreen(
+            onBack = { showSpotifySession = false }
+        )
+        return
+    }
+
+    if (showWaveConnect) {
+        com.uta.wave.ui.connect.WaveConnectScreen(
+            onBack = { showWaveConnect = false }
+        )
+        return
     }
 
     if (showSignInDialog) {
@@ -651,6 +703,217 @@ fun AccountScreen(
             }
 
             // -------------------------------------------------------------
+            // SECTION: SELF-HOSTED CLOUD LIBRARIES
+            // -------------------------------------------------------------
+            Column {
+                AccountSectionHeader(title = "SELF-HOSTED CLOUD LIBRARIES")
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color(0xFF1E1522))
+                        .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showCloudLibraries = true }
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Cloud,
+                            contentDescription = null,
+                            tint = if (subConnected || jfConnected) Color(0xFF4ADE80) else Color(0xFFF2AEC7),
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Navidrome, Subsonic & Jellyfin",
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 15.sp
+                                ),
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            val cloudSummary = buildList {
+                                if (subConnected) add("Subsonic: ${subServer.orEmpty()}")
+                                if (jfConnected) add("Jellyfin: ${jfServer.orEmpty()}")
+                            }.ifEmpty { listOf("Stream lossless audio from personal servers") }
+                            Text(
+                                text = cloudSummary.joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                color = Color.White.copy(alpha = 0.65f),
+                                maxLines = 1
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.35f),
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+            }
+
+            // -------------------------------------------------------------
+            // SECTION: INTEGRATIONS (LISTENBRAINZ & SPOTIFY sp_dc)
+            // -------------------------------------------------------------
+            Column {
+                AccountSectionHeader(title = "SCROBBLING & SPOTIFY SESSION")
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color(0xFF1E1522))
+                        .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showListenBrainzDialog = true }
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Equalizer,
+                            contentDescription = null,
+                            tint = if (appSettings.listenBrainzEnabled && appSettings.listenBrainzToken.isNotBlank()) {
+                                Color(0xFF4ADE80)
+                            } else {
+                                Color(0xFFF2AEC7)
+                            },
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "ListenBrainz Scrobbling",
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 15.sp
+                                ),
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            val lbSub = when {
+                                appSettings.listenBrainzEnabled && appSettings.listenBrainzUsername.isNotBlank() ->
+                                    "Active · ${appSettings.listenBrainzUsername}" + if (lbStatus.pendingQueueCount > 0) " (${lbStatus.pendingQueueCount} queued)" else ""
+                                appSettings.listenBrainzEnabled && appSettings.listenBrainzToken.isNotBlank() ->
+                                    "Token saved · Scrobbling active"
+                                else -> "Tap to enter ListenBrainz user token"
+                            }
+                            Text(
+                                text = lbSub,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                color = Color.White.copy(alpha = 0.65f),
+                                maxLines = 1
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.35f),
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+
+                    AccountCardDivider()
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showSpotifySession = true }
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.QueueMusic,
+                            contentDescription = null,
+                            tint = if (spotifySession != null) Color(0xFF1DB954) else Color(0xFFF2AEC7),
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Spotify Session (sp_dc)",
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 15.sp
+                                ),
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = spotifySession?.let { "Signed in as ${it.displayName ?: "Spotify Web"}" }
+                                    ?: "Browse private playlists & play SpotifyQueue",
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                color = Color.White.copy(alpha = 0.65f),
+                                maxLines = 1
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.35f),
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+
+                    AccountCardDivider()
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showWaveConnect = true }
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Devices,
+                            contentDescription = null,
+                            tint = if (!waveConnectPairedName.isNullOrBlank()) Color(0xFF4ADE80) else Color(0xFFF2AEC7),
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Wave Connect (Desktop Continuity)",
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 15.sp
+                                ),
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = waveConnectPairedName?.let { "Paired with $it · LAN & ADB USB" }
+                                    ?: "Pair UTA-wave Desktop via 6-digit PIN",
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                color = Color.White.copy(alpha = 0.65f),
+                                maxLines = 1
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.35f),
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+            }
+
+            // -------------------------------------------------------------
             // SECTION: BACKUP & RESTORE
             // -------------------------------------------------------------
             Column {
@@ -769,65 +1032,14 @@ fun AccountScreen(
                 }
             }
 
-            // -------------------------------------------------------------
-            // SECTION 4: INTEGRATIONS
-            // -------------------------------------------------------------
-            Column {
-                AccountSectionHeader(title = "INTEGRATIONS")
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xFF1E1522))
-                        .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                Toast.makeText(context, "Discord Rich Presence is active", Toast.LENGTH_SHORT).show()
-                            }
-                            .padding(horizontal = 18.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.SportsEsports,
-                            contentDescription = null,
-                            tint = Color(0xFF5865F2),
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Discord",
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 15.sp
-                                ),
-                                color = Color.White
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "Manage Discord Integration",
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                                color = Color.White.copy(alpha = 0.60f)
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                            contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.35f),
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
-                }
-            }
-
             Spacer(modifier = Modifier.height(20.dp))
         }
+    }
+
+    if (showListenBrainzDialog) {
+        com.uta.wave.ui.library.ListenBrainzConfigDialog(
+            onDismiss = { showListenBrainzDialog = false }
+        )
     }
 }
 

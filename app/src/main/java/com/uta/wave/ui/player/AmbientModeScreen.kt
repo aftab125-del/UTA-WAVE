@@ -63,6 +63,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -83,6 +84,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
@@ -93,8 +95,15 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import coil.compose.AsyncImage
 import com.uta.wave.data.innertube.LyricLine
+import com.uta.wave.data.innertube.LyricsResult
 import com.uta.wave.data.innertube.TrackItem
+import com.uta.wave.data.local.LocalDatabase
+import com.uta.wave.data.local.SongCustomEdit
+import com.uta.wave.data.lyrics.CustomLyricsHelper
 import com.uta.wave.data.lyrics.LyricsClient
+import com.uta.wave.data.lyrics.LyricsRomanizer
+import com.uta.wave.data.lyrics.LyricsTranslator
+import com.uta.wave.data.preferences.UserPreferences
 import com.uta.wave.player.WavePlayerState
 import com.uta.wave.ui.components.AmbientCanvas
 import com.uta.wave.ui.theme.TextMuted
@@ -194,7 +203,14 @@ fun AmbientModeScreen(
     var isArtworkVisible by remember { mutableStateOf(true) }
 
     // Lyrics resolution
+    val userPrefs = remember { UserPreferences.getInstance(context) }
+    val appSettings by userPrefs.settingsFlow.collectAsState()
     val lyricsClient = remember { LyricsClient() }
+    val localDb = remember { LocalDatabase.getInstance(context) }
+    val customEditsVersion by localDb.customEditsVersionFlow.collectAsState()
+    var fetchedResult by remember(track.id) { mutableStateOf<LyricsResult?>(null) }
+    var customEdit by remember(track.id) { mutableStateOf<SongCustomEdit?>(null) }
+    var rawLyricLines by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
     var lyricLines by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
     var isLyricsSynced by remember { mutableStateOf(false) }
     var isLyricsLoading by remember { mutableStateOf(true) }
@@ -230,21 +246,77 @@ fun AmbientModeScreen(
         }
     }
 
-    LaunchedEffect(track.id) {
-        isLyricsLoading = true
+    LaunchedEffect(track.id, track.videoId, customEditsVersion) {
         isUserScrolledAway = false
-        val result = lyricsClient.getLyrics(track.title, track.artist, track.durationSeconds)
-        lyricLines = result.lines
-        isLyricsSynced = result.isSynced
+        val loadedEdit = localDb.getSongCustomEdit(track.id, track.videoId)
+        customEdit = loadedEdit
+        val customParsed = loadedEdit?.customLrc?.takeIf { it.isNotBlank() }?.let {
+            CustomLyricsHelper.parseCustomLrcToResult(it)
+        }
+        val activeResult = if (customParsed != null) {
+            customParsed
+        } else {
+            fetchedResult ?: run {
+                isLyricsLoading = true
+                lyricsClient.getLyrics(
+                    title = track.title,
+                    artist = track.artist,
+                    durationSeconds = track.durationSeconds,
+                    videoId = track.videoId,
+                    album = track.album,
+                    context = context,
+                    trackId = track.id,
+                    bypassCustomOverride = true
+                ).also { fetchedResult = it }
+            }
+        }
+        rawLyricLines = activeResult.lines
+        lyricLines = if (appSettings.aiRomanizationEnabled) {
+            LyricsRomanizer.romanizeLines(activeResult.lines)
+        } else {
+            activeResult.lines
+        }
+        isLyricsSynced = activeResult.isSynced
         isLyricsLoading = false
     }
 
+    LaunchedEffect(
+        rawLyricLines,
+        appSettings.aiRomanizationEnabled,
+        appSettings.aiTranslationEnabled,
+        appSettings.aiTargetLanguage
+    ) {
+        if (rawLyricLines.isNotEmpty()) {
+            var updated = if (appSettings.aiRomanizationEnabled) {
+                LyricsRomanizer.romanizeLines(rawLyricLines)
+            } else {
+                rawLyricLines
+            }
+            lyricLines = updated
+            if (appSettings.aiTranslationEnabled) {
+                updated = LyricsTranslator.translateLines(
+                    context = context,
+                    lines = updated,
+                    targetLanguage = appSettings.aiTargetLanguage,
+                    aiProvider = appSettings.aiProvider,
+                    geminiKey = appSettings.geminiApiKey,
+                    openRouterKey = appSettings.aiApiKey
+                )
+                lyricLines = updated
+            }
+        }
+    }
+
+    val lyricsOffsetMs = customEdit?.lyricsOffsetMs ?: 0L
+    val effectiveAmbientPosMs = remember(smoothedPositionMs, lyricsOffsetMs) {
+        CustomLyricsHelper.effectivePositionMs(smoothedPositionMs.toLong(), lyricsOffsetMs)
+    }
+
     // Active lyric index based on high-resolution player position
-    val activeIndex = remember(lyricLines, smoothedPositionMs, isLyricsSynced) {
+    val activeIndex = remember(lyricLines, effectiveAmbientPosMs, isLyricsSynced) {
         if (!isLyricsSynced || lyricLines.isEmpty()) -1
         else {
-            val curPos = smoothedPositionMs.toLong()
-            val idx = lyricLines.indexOfLast { it.timestampMs <= curPos }
+            val idx = lyricLines.indexOfLast { it.timestampMs <= effectiveAmbientPosMs }
             if (idx >= 0) idx else 0
         }
     }
@@ -433,12 +505,13 @@ fun AmbientModeScreen(
                     activeIndex = activeIndex,
                     isSynced = isLyricsSynced,
                     isLoading = isLyricsLoading,
-                    smoothedPositionMs = smoothedPositionMs,
+                    smoothedPositionMs = effectiveAmbientPosMs.toFloat(),
                     isUserScrolledAway = isUserScrolledAway,
                     listState = lyricsListState,
+                    romanizeAsMain = appSettings.romanizeAsMainLyrics,
                     onSeekTo = { posMs ->
                         isUserScrolledAway = false
-                        onSeekTo(posMs)
+                        onSeekTo(CustomLyricsHelper.seekPositionForLine(posMs, lyricsOffsetMs))
                     },
                     onReSync = {
                         isUserScrolledAway = false
@@ -664,6 +737,7 @@ private fun FlowLyricsView(
     smoothedPositionMs: Float,
     isUserScrolledAway: Boolean,
     listState: LazyListState,
+    romanizeAsMain: Boolean = false,
     onSeekTo: (Long) -> Unit,
     onReSync: () -> Unit,
     modifier: Modifier = Modifier
@@ -698,6 +772,9 @@ private fun FlowLyricsView(
                     itemsIndexed(lyricLines) { index, line ->
                         val isActive = index == activeIndex
                         val distance = abs(index - activeIndex)
+                        val romMain = line.romanizedText?.takeIf { it.isNotBlank() }
+                        val useRomanizedAsMain = romanizeAsMain && romMain != null
+                        val displayText = if (romanizeAsMain && romMain != null) romMain else line.text
 
                         val animatedScale by animateFloatAsState(
                             targetValue = if (isActive) 1.08f else 0.96f,
@@ -720,7 +797,7 @@ private fun FlowLyricsView(
                             val elapsed = (smoothedPositionMs - lineStart).coerceAtLeast(0f)
                             val lineProgress = (elapsed / lineDuration).coerceIn(0f, 1f)
 
-                            val totalLength = line.text.length
+                            val totalLength = displayText.length
                             val charProgress = (lineProgress * totalLength).coerceIn(0f, totalLength.toFloat())
                             val activeCharIndex = charProgress.toInt().coerceIn(0, (totalLength - 1).coerceAtLeast(0))
                             val charFraction = (charProgress - activeCharIndex).coerceIn(0f, 1f)
@@ -730,7 +807,7 @@ private fun FlowLyricsView(
 
                                 // 1. Already fully sung segment (bright solid white + glowing ambient shadow)
                                 if (activeCharIndex > 0) {
-                                    val completedText = line.text.substring(0, activeCharIndex.coerceAtMost(totalLength))
+                                    val completedText = displayText.substring(0, activeCharIndex.coerceAtMost(totalLength))
                                     withStyle(
                                         SpanStyle(
                                             color = Color.White,
@@ -748,7 +825,7 @@ private fun FlowLyricsView(
 
                                 // 2. Currently blooming alphabet
                                 if (activeCharIndex < totalLength) {
-                                    val currentChar = line.text[activeCharIndex]
+                                    val currentChar = displayText[activeCharIndex]
                                     val isSpace = currentChar.isWhitespace()
                                     val curAlpha = 0.38f + (1.0f - 0.38f) * charFraction
                                     withStyle(
@@ -770,7 +847,7 @@ private fun FlowLyricsView(
 
                                 // 3. Upcoming unsung segment (soft dimmed white)
                                 if (activeCharIndex + 1 < totalLength) {
-                                    val remainingText = line.text.substring(activeCharIndex + 1)
+                                    val remainingText = displayText.substring(activeCharIndex + 1)
                                     withStyle(
                                         SpanStyle(
                                             color = Color.White.copy(alpha = 0.38f),
@@ -783,15 +860,39 @@ private fun FlowLyricsView(
                                 }
                             }
 
-                            Text(
-                                text = annotatedLyrics,
-                                textAlign = TextAlign.Center,
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .scale(animatedScale)
                                     .clickable { onSeekTo(line.timestampMs) }
-                                    .padding(vertical = 4.dp, horizontal = 24.dp)
-                            )
+                                    .padding(vertical = 4.dp, horizontal = 24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = annotatedLyrics,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                if (!useRomanizedAsMain && !line.romanizedText.isNullOrBlank()) {
+                                    Text(
+                                        text = line.romanizedText,
+                                        fontSize = 14.sp,
+                                        fontStyle = FontStyle.Italic,
+                                        color = Color(0xFFE2D7E9).copy(alpha = 0.8f),
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(top = 2.dp)
+                                    )
+                                }
+                                if (!line.translatedText.isNullOrBlank()) {
+                                    Text(
+                                        text = line.translatedText,
+                                        fontSize = 14.sp,
+                                        color = Color.White.copy(alpha = 0.82f),
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(top = 2.dp)
+                                    )
+                                }
+                            }
                         } else {
                             // Non-active lines: soft readable translucent mauve tint
                             val alpha = when {
@@ -801,15 +902,7 @@ private fun FlowLyricsView(
                                 else -> 0.22f
                             }
 
-                            Text(
-                                text = line.text,
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 20.sp,
-                                    lineHeight = 28.sp
-                                ),
-                                color = Color(0xFFE2D7E9).copy(alpha = alpha),
-                                textAlign = TextAlign.Center,
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .scale(animatedScale)
@@ -818,8 +911,40 @@ private fun FlowLyricsView(
                                             onSeekTo(line.timestampMs)
                                         }
                                     }
-                                    .padding(vertical = 4.dp, horizontal = 24.dp)
-                            )
+                                    .padding(vertical = 4.dp, horizontal = 24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = displayText,
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 20.sp,
+                                        lineHeight = 28.sp
+                                    ),
+                                    color = Color(0xFFE2D7E9).copy(alpha = alpha),
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                if (!useRomanizedAsMain && !line.romanizedText.isNullOrBlank()) {
+                                    Text(
+                                        text = line.romanizedText,
+                                        fontSize = 13.sp,
+                                        fontStyle = FontStyle.Italic,
+                                        color = Color(0xFFE2D7E9).copy(alpha = (alpha * 0.85f).coerceAtLeast(0.18f)),
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(top = 2.dp)
+                                    )
+                                }
+                                if (!line.translatedText.isNullOrBlank()) {
+                                    Text(
+                                        text = line.translatedText,
+                                        fontSize = 13.sp,
+                                        color = Color.White.copy(alpha = (alpha * 0.85f).coerceAtLeast(0.18f)),
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(top = 2.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }

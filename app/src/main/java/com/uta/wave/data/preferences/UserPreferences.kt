@@ -2,12 +2,18 @@ package com.uta.wave.data.preferences
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.uta.wave.data.canvas.CanvasPlaybackSupport
+import com.uta.wave.data.innertube.IpVersion
+import com.uta.wave.player.HistoryPolicy
+import com.uta.wave.player.SponsorBlockCategories
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import org.json.JSONArray
+import org.json.JSONObject
 
 data class AppSettings(
     // Appearance & Themes (EchoMusic Theme & Colors System)
@@ -15,9 +21,12 @@ data class AppSettings(
     val darkMode: String = "ON",                   // AUTO (Follow System), ON (Dark), OFF (Light)
     val pureBlack: Boolean = false,                // True AMOLED pitch-black
     val pureBlackMiniPlayer: Boolean = false,      // OLED true black miniplayer
-    val isDynamicPalette: Boolean = true,          // Dynamic color palette
+    val isDynamicPalette: Boolean = true,          // Dynamic color palette (Wallpaper Material You on Android 12+)
+    val isMonochrome: Boolean = false,             // High-contrast monochrome grayscale palette
     val accentColorHex: String = "#F2AEC7",        // Blush Pink (#F2AEC7), Violet (#A855F7), Sky Blue (#38BDF8), Emerald (#10B981), Amber (#F59E0B)
     val fontScale: Float = 1.0f,                   // 0.9f, 1.0f, 1.15f
+    val densityScaleFactor: Float = 1.0f,          // 0.75f .. 1.35f display DPI scaler
+    val useLiveMeshBackground: Boolean = false,    // Animated atmospheric live-mesh background
     val miniplayerStyle: String = "FLOATING",      // FLOATING, BOTTOM_ATTACHED
     val miniplayerBackgroundStyle: String = "LIQUID_GLASS", // LIQUID_GLASS, GLOW_ANIMATED, ACRYLIC_BLUR, SOLID_ELEVATED, DEFAULT
     val miniplayerProgressStyle: String = "WAVE",  // WAVE, LINEAR, NEON_TRACK, HIDDEN
@@ -35,6 +44,7 @@ data class AppSettings(
     val enableSwipeToChangeSong: Boolean = true,   // Swipe left/right on artwork or miniplayer to change song
     val rotatingThumbnail: Boolean = false,        // Rotating turntable vinyl animation on player artwork
     val canvasThumbnailAnimation: Boolean = true,  // Animated looping video canvases for songs
+    val liveCanvasStyle: String = "ARTWORK_BOX",   // OFF, ARTWORK_BOX, FULL_BLEED
     val lyricsAnimation: String = "ALPHABET_V2",   // ALPHABET_V2 (Smooth Letter flow), WORD_BY_WORD
     val lyricsPosition: String = "LEFT",           // LEFT, CENTER, RIGHT
     val lyricsAnimationStyle: String = "ECHOMUSIC_1", // NONE, FADE, GLOW, SLIDE, KARAOKE, APPLE, APPLE_V2, ECHOMUSIC_1, LYRICS_V2, METRO_LYRICS
@@ -65,7 +75,8 @@ data class AppSettings(
     val equalizerBassBoost: Int = 0,               // 0 to 1000
     val equalizerVirtualizer: Int = 0,             // 0 to 1000
     val equalizerBands: String = "0,0,0,0,0,0,0,0,0,0", // 10 band gains in dB
-    val equalizerMode: Int = 0,                    // 0 = Simple (3-band), 1 = Advanced (10-band)
+    val equalizerMode: Int = 0,                    // 0 = Simple, 1 = 10-Band, 2 = 20-Band Parametric
+    val parametricEqJson: String = "",
     val stopOnTaskRemoved: Boolean = true,
 
     // EchoMusic Player and Audio Feature Suite
@@ -80,19 +91,44 @@ data class AppSettings(
     val downloadWithMetadata: Boolean = true,
     val downloadOnWifiOnly: Boolean = false,
     val playbackEngine: String = "POTOKEN",         // POTOKEN, BRAVEPIPE, AUTO
+    val forceOpus: Boolean = false,
+    val enableMonochrome: Boolean = false,
+    val preferMonochromeLossless: Boolean = true,
+    val enableJioSaavn: Boolean = false,
+    val preferExtensionAudio: Boolean = true,
+    val preferredAudioAddonId: String = "",
+    val cronetEnabled: Boolean = false,
+    val ipVersion: String = "AUTO",                // AUTO, IPV4, IPV6
+    val proxyHostPort: String = "",
+    val proxyAuth: String = "",
     val crossfadeEnabled: Boolean = false,
     val crossfadeDuration: Float = 5.0f,            // 1f .. 15f
     val crossfadeGapless: Boolean = true,
     val automixCrossfade: Boolean = false,
     val automixDebugOverlay: Boolean = false,
+    val crossmixLength: String = "MEDIUM",
+    val crossmixStyle: String = "AUTO",
     val enableBitPerfectUsbDac: Boolean = false,
-    val usbDacVolumeMode: String = "PURE_BIT_PERFECT", // PURE_BIT_PERFECT, SOFTWARE_SCALED
+    val usbDacVolumeMode: String = "PURE_BIT_PERFECT", // PURE_BIT_PERFECT, HARDWARE, SOFTWARE_64BIT
     val historyDuration: Float = 30.0f,             // 10s .. 60s
     val skipSilenceInstant: Boolean = false,
+    val sponsorBlockEnabled: Boolean = false,
+    val sponsorBlockCategories: String = "sponsor,intro,outro,interaction,selfpromo,music_offtopic",
     val audioNormalization: Boolean = true,
     val audioLoudnessPreset: String = "NORMAL",      // QUIET, NORMAL, LOUD, AGGRESSIVE
     val varispeed: Boolean = false,
+    val podcastPlaybackSpeed: Float = 1.0f,
     val spatialAudio: Boolean = false,
+    val spatialWidth: Float = 1.45f,
+    val crossfeedEnabled: Boolean = false,
+    val crossfeedLevel: Float = 0.35f,
+    val reverbPreset: String = "OFF",
+    val reverbRoomSize: Float = 0.65f,
+    val reverbWet: Float = 0.25f,
+    val reverbDamping: Float = 0.45f,
+    val spatial8dEnabled: Boolean = false,
+    val spatial8dSpeedHz: Float = 0.14f,
+    val spatial8dDepth: Float = 0.75f,
     val audioOffload: Boolean = false,
     val preloadNextSongEnabled: Boolean = true,
     val preloadNextSongLimit: Int = 10,             // 1 .. 20
@@ -108,6 +144,7 @@ data class AppSettings(
     val persistentShuffleAcrossQueues: Boolean = false,
     val rememberShuffleAndRepeat: Boolean = true,
     val shufflePlaylistFirst: Boolean = false,
+    val queueEditLocked: Boolean = false,
     val preventDuplicateTracksInQueue: Boolean = false,
     val autoSkipNextOnError: Boolean = true,
 
@@ -116,12 +153,15 @@ data class AppSettings(
     val pauseOnMute: Boolean = false,
     val resumeOnBluetoothConnect: Boolean = false,
     val autoplayOnAutomotiveConnect: Boolean = false,
+    val screenOffVolumeSkip: Boolean = true,
     val keepScreenOn: Boolean = false,
     val enableExportAsMp3: Boolean = false,
+    val exportFolderUri: String = "",
 
     // AI Hub
     val aiTranslationEnabled: Boolean = false,
     val aiRomanizationEnabled: Boolean = false,
+    val romanizeAsMainLyrics: Boolean = false,
     val aiProvider: String = "GEMINI",             // GEMINI (Google 2.0 Flash), OPENROUTER, BUILTIN
     val aiTargetLanguage: String = "English",      // English, Spanish, French, Japanese, Hindi, German
     val aiApiKey: String = "",
@@ -140,19 +180,29 @@ data class AppSettings(
     val listenTogetherBlockedUsers: String = "",
 
     // Content & Language
-    val contentCountry: String = "GLOBAL",         // GLOBAL, US, IN, JP, GB, KR, DE, CA, BR
+    val contentCountry: String = "GLOBAL",         // GLOBAL, US, IN, JP, GB, KR, DE, CA, BR, AU, FR
     val contentLanguage: String = "en",            // en, hi, ja, ko, es, fr, de
     val filterExplicit: Boolean = false,
+    val hideVideoSongs: Boolean = false,
+    val hideYoutubeShorts: Boolean = false,
+    val excludedArtistsRaw: String = "",
+    val trackSkipCountsRaw: String = "",
     val discoveryFeedSource: String = "MIXES",     // MIXES, CHARTS
     val lyricsProviderPriority: String = "LRCLIB", // LRCLIB, YOUTUBE, PLAIN
+    val lyricsProviderOrder: String = "",
+    val disabledLyricsProviders: String = "",
 
     // Privacy
     val pauseHistory: Boolean = false,
     val pauseSearchHistory: Boolean = false,
     val anonymousDiagnostics: Boolean = true,
 
-    // Backup & Restore
+    // Backup & Local Scanner
     val autoBackupSchedule: String = "OFF",        // OFF, WEEKLY, MONTHLY
+    val localMinDurationSec: Int = 15,
+    val localExcludeJunkFolders: Boolean = true,
+    val localIncludedFoldersRaw: String = "",
+    val localExcludedFoldersRaw: String = "",
 
     // App Icon & Customization
     val customIconPath: String? = null,
@@ -180,7 +230,10 @@ data class AppSettings(
     val liquidGlassMiniPlayerEnabled: Boolean = true,
     val liquidGlassNavBarEnabled: Boolean = true,
     val useFloatingNavBar: Boolean = true,
-    val enableHighRefreshRate: Boolean = true
+    val enableHighRefreshRate: Boolean = true,
+    val listenBrainzEnabled: Boolean = false,
+    val listenBrainzToken: String = "",
+    val listenBrainzUsername: String = ""
 )
 
 class UserPreferences private constructor(context: Context) {
@@ -208,6 +261,15 @@ class UserPreferences private constructor(context: Context) {
     val currentSettings: AppSettings
         get() = _settingsFlow.value
 
+    private val _searchHistoryFlow = MutableStateFlow(loadSearchHistory())
+    val searchHistoryFlow: StateFlow<List<String>> = _searchHistoryFlow.asStateFlow()
+
+    val currentSearchHistory: List<String>
+        get() = _searchHistoryFlow.value
+
+    private fun loadSearchHistory(): List<String> =
+        HistoryPolicy.decodeSearchHistory(prefs.getString("recent_search_history", null))
+
     private fun loadSettings(): AppSettings {
         return AppSettings(
             themeMode = prefs.getString("theme_mode", "OBSIDIAN") ?: "OBSIDIAN",
@@ -215,8 +277,11 @@ class UserPreferences private constructor(context: Context) {
             pureBlack = prefs.getBoolean("pure_black", false),
             pureBlackMiniPlayer = prefs.getBoolean("pure_black_mini_player", false),
             isDynamicPalette = prefs.getBoolean("is_dynamic_palette", true),
+            isMonochrome = prefs.getBoolean("is_monochrome", false),
             accentColorHex = prefs.getString("accent_color_hex", "#F2AEC7") ?: "#F2AEC7",
             fontScale = prefs.getFloat("font_scale", 1.0f),
+            densityScaleFactor = prefs.getFloat("density_scale_factor", 1.0f),
+            useLiveMeshBackground = prefs.getBoolean("use_live_mesh_background", false),
             miniplayerStyle = prefs.getString("miniplayer_style", "FLOATING") ?: "FLOATING",
             miniplayerBackgroundStyle = prefs.getString("miniplayer_background_style", "LIQUID_GLASS") ?: "LIQUID_GLASS",
             miniplayerProgressStyle = prefs.getString("miniplayer_progress_style", "WAVE") ?: "WAVE",
@@ -234,6 +299,9 @@ class UserPreferences private constructor(context: Context) {
             enableSwipeToChangeSong = prefs.getBoolean("enable_swipe_to_change_song", true),
             rotatingThumbnail = prefs.getBoolean("rotating_thumbnail", false),
             canvasThumbnailAnimation = prefs.getBoolean("canvas_thumbnail_animation", true),
+            liveCanvasStyle = CanvasPlaybackSupport.normalizeLiveCanvasStyle(
+                prefs.getString("live_canvas_style", "ARTWORK_BOX") ?: "ARTWORK_BOX"
+            ),
             lyricsAnimation = prefs.getString("lyrics_animation", "ALPHABET_V2") ?: "ALPHABET_V2",
             lyricsPosition = prefs.getString("lyrics_position", "LEFT") ?: "LEFT",
             lyricsAnimationStyle = prefs.getString("lyrics_animation_style", "ECHOMUSIC_1") ?: "ECHOMUSIC_1",
@@ -264,6 +332,7 @@ class UserPreferences private constructor(context: Context) {
             equalizerVirtualizer = prefs.getInt("equalizer_virtualizer", 0),
             equalizerBands = prefs.getString("equalizer_bands", "0,0,0,0,0,0,0,0,0,0") ?: "0,0,0,0,0,0,0,0,0,0",
             equalizerMode = prefs.getInt("equalizer_mode", 0),
+            parametricEqJson = prefs.getString("parametric_eq_json", "") ?: "",
             stopOnTaskRemoved = prefs.getBoolean("stop_on_task_removed", true),
 
             // EchoMusic Player and Audio Preferences Loading
@@ -275,19 +344,47 @@ class UserPreferences private constructor(context: Context) {
             downloadWithMetadata = prefs.getBoolean("download_with_metadata", true),
             downloadOnWifiOnly = prefs.getBoolean("download_on_wifi_only", false),
             playbackEngine = prefs.getString("playback_engine", "POTOKEN") ?: "POTOKEN",
+            forceOpus = prefs.getBoolean("force_opus", false),
+            enableMonochrome = prefs.getBoolean("enable_monochrome", false),
+            preferMonochromeLossless = prefs.getBoolean("prefer_monochrome_lossless", true),
+            enableJioSaavn = prefs.getBoolean("enable_jiosaavn", false),
+            preferExtensionAudio = prefs.getBoolean("prefer_extension_audio", true),
+            preferredAudioAddonId = prefs.getString("preferred_audio_addon_id", "") ?: "",
+            cronetEnabled = prefs.getBoolean("cronet_enabled", false),
+            ipVersion = IpVersion.fromPreference(prefs.getString("ip_version", "AUTO")).name,
+            proxyHostPort = prefs.getString("proxy_host_port", "") ?: "",
+            proxyAuth = prefs.getString("proxy_auth", "") ?: "",
             crossfadeEnabled = prefs.getBoolean("crossfade_enabled", false),
             crossfadeDuration = prefs.getFloat("crossfade_duration", 5.0f),
             crossfadeGapless = prefs.getBoolean("crossfade_gapless", true),
             automixCrossfade = prefs.getBoolean("automix_crossfade", false),
             automixDebugOverlay = prefs.getBoolean("automix_debug_overlay", false),
+            crossmixLength = prefs.getString("crossmix_length", "MEDIUM") ?: "MEDIUM",
+            crossmixStyle = prefs.getString("crossmix_style", "AUTO") ?: "AUTO",
             enableBitPerfectUsbDac = prefs.getBoolean("enable_bit_perfect_usb_dac", false),
             usbDacVolumeMode = prefs.getString("usb_dac_volume_mode", "PURE_BIT_PERFECT") ?: "PURE_BIT_PERFECT",
             historyDuration = prefs.getFloat("history_duration", 30.0f),
             skipSilenceInstant = prefs.getBoolean("skip_silence_instant", false),
+            sponsorBlockEnabled = prefs.getBoolean("sponsor_block_enabled", false),
+            sponsorBlockCategories = prefs.getString(
+                "sponsor_block_categories",
+                SponsorBlockCategories.serializeCategories(SponsorBlockCategories.DEFAULT_ENABLED)
+            ) ?: SponsorBlockCategories.serializeCategories(SponsorBlockCategories.DEFAULT_ENABLED),
             audioNormalization = prefs.getBoolean("audio_normalization", true),
             audioLoudnessPreset = prefs.getString("audio_loudness_preset", "NORMAL") ?: "NORMAL",
             varispeed = prefs.getBoolean("varispeed", false),
+            podcastPlaybackSpeed = prefs.getFloat("podcast_playback_speed", 1.0f),
             spatialAudio = prefs.getBoolean("spatial_audio", false),
+            spatialWidth = prefs.getFloat("spatial_width", 1.45f),
+            crossfeedEnabled = prefs.getBoolean("crossfeed_enabled", false),
+            crossfeedLevel = prefs.getFloat("crossfeed_level", 0.35f),
+            reverbPreset = prefs.getString("reverb_preset", "OFF") ?: "OFF",
+            reverbRoomSize = prefs.getFloat("reverb_room_size", 0.65f),
+            reverbWet = prefs.getFloat("reverb_wet", 0.25f),
+            reverbDamping = prefs.getFloat("reverb_damping", 0.45f),
+            spatial8dEnabled = prefs.getBoolean("spatial_8d_enabled", false),
+            spatial8dSpeedHz = prefs.getFloat("spatial_8d_speed_hz", 0.14f),
+            spatial8dDepth = prefs.getFloat("spatial_8d_depth", 0.75f),
             audioOffload = prefs.getBoolean("audio_offload", false),
             preloadNextSongEnabled = prefs.getBoolean("preload_next_song_enabled", true),
             preloadNextSongLimit = prefs.getInt("preload_next_song_limit", 10),
@@ -302,6 +399,7 @@ class UserPreferences private constructor(context: Context) {
             persistentShuffleAcrossQueues = prefs.getBoolean("persistent_shuffle_across_queues", false),
             rememberShuffleAndRepeat = prefs.getBoolean("remember_shuffle_and_repeat", true),
             shufflePlaylistFirst = prefs.getBoolean("shuffle_playlist_first", false),
+            queueEditLocked = prefs.getBoolean("queue_edit_locked", false),
             preventDuplicateTracksInQueue = prefs.getBoolean("prevent_duplicate_tracks_in_queue", false),
             autoSkipNextOnError = prefs.getBoolean("auto_skip_next_on_error", true),
 
@@ -309,11 +407,14 @@ class UserPreferences private constructor(context: Context) {
             pauseOnMute = prefs.getBoolean("pause_on_mute", false),
             resumeOnBluetoothConnect = prefs.getBoolean("resume_on_bluetooth_connect", false),
             autoplayOnAutomotiveConnect = prefs.getBoolean("autoplay_on_automotive_connect", false),
+            screenOffVolumeSkip = prefs.getBoolean("screen_off_volume_skip", true),
             keepScreenOn = prefs.getBoolean("keep_screen_on", false),
             enableExportAsMp3 = prefs.getBoolean("enable_export_as_mp3", false),
+            exportFolderUri = prefs.getString("export_folder_uri", "") ?: "",
 
             aiTranslationEnabled = prefs.getBoolean("ai_translation_enabled", false),
             aiRomanizationEnabled = prefs.getBoolean("ai_romanization_enabled", false),
+            romanizeAsMainLyrics = prefs.getBoolean("romanize_as_main_lyrics", false),
             aiProvider = prefs.getString("ai_provider", "GEMINI") ?: "GEMINI",
             aiTargetLanguage = prefs.getString("ai_target_language", "English") ?: "English",
             aiApiKey = prefs.getString("ai_api_key", "") ?: "",
@@ -333,14 +434,24 @@ class UserPreferences private constructor(context: Context) {
             contentCountry = prefs.getString("content_country", "GLOBAL") ?: "GLOBAL",
             contentLanguage = prefs.getString("content_language", "en") ?: "en",
             filterExplicit = prefs.getBoolean("filter_explicit", false),
+            hideVideoSongs = prefs.getBoolean("hide_video_songs", false),
+            hideYoutubeShorts = prefs.getBoolean("hide_youtube_shorts", false),
+            excludedArtistsRaw = prefs.getString("excluded_artists_json", "") ?: "",
+            trackSkipCountsRaw = prefs.getString("track_skip_counts_json", "") ?: "",
             discoveryFeedSource = prefs.getString("discovery_feed_source", "MIXES") ?: "MIXES",
             lyricsProviderPriority = prefs.getString("lyrics_provider_priority", "LRCLIB") ?: "LRCLIB",
+            lyricsProviderOrder = prefs.getString("lyrics_provider_order", "") ?: "",
+            disabledLyricsProviders = prefs.getString("disabled_lyrics_providers", "") ?: "",
 
             pauseHistory = prefs.getBoolean("pause_history", false),
             pauseSearchHistory = prefs.getBoolean("pause_search_history", false),
             anonymousDiagnostics = prefs.getBoolean("anonymous_diagnostics", true),
 
             autoBackupSchedule = prefs.getString("auto_backup_schedule", "OFF") ?: "OFF",
+            localMinDurationSec = prefs.getInt("local_min_duration_sec", 15),
+            localExcludeJunkFolders = prefs.getBoolean("local_exclude_junk_folders", true),
+            localIncludedFoldersRaw = prefs.getString("local_included_folders_raw", "") ?: "",
+            localExcludedFoldersRaw = prefs.getString("local_excluded_folders_raw", "") ?: "",
 
             customIconPath = prefs.getString("custom_icon_path", null),
             customIconLabel = prefs.getString("custom_icon_label", "UTA-wave") ?: "UTA-wave",
@@ -365,7 +476,10 @@ class UserPreferences private constructor(context: Context) {
             liquidGlassMiniPlayerEnabled = prefs.getBoolean("liquid_glass_mini_player_enabled", true),
             liquidGlassNavBarEnabled = prefs.getBoolean("liquid_glass_nav_bar_enabled", true),
             useFloatingNavBar = prefs.getBoolean("use_floating_nav_bar", true),
-            enableHighRefreshRate = prefs.getBoolean("enable_high_refresh_rate", true)
+            enableHighRefreshRate = prefs.getBoolean("enable_high_refresh_rate", true),
+            listenBrainzEnabled = prefs.getBoolean("listenbrainz_enabled", false),
+            listenBrainzToken = prefs.getString("listenbrainz_token", "") ?: "",
+            listenBrainzUsername = prefs.getString("listenbrainz_username", "") ?: ""
         )
     }
 
@@ -402,19 +516,39 @@ class UserPreferences private constructor(context: Context) {
         _settingsFlow.update { it.copy(isDynamicPalette = enabled) }
     }
 
+    fun updateMonochrome(enabled: Boolean) {
+        val nextTheme = if (enabled) {
+            "MONOCHROME"
+        } else {
+            when (_settingsFlow.value.darkMode) {
+                "OFF" -> "LIGHT"
+                "AUTO" -> "SYSTEM"
+                else -> if (_settingsFlow.value.pureBlack) "AMOLED" else "OBSIDIAN"
+            }
+        }
+        prefs.edit()
+            .putBoolean("is_monochrome", enabled)
+            .putString("theme_mode", nextTheme)
+            .apply()
+        _settingsFlow.update { it.copy(isMonochrome = enabled, themeMode = nextTheme) }
+    }
+
     fun updateThemeMode(theme: String) {
         val (dark, amoled) = when (theme) {
             "LIGHT" -> Pair("OFF", false)
             "SYSTEM" -> Pair("AUTO", false)
             "AMOLED" -> Pair("ON", true)
+            "MONOCHROME" -> Pair(_settingsFlow.value.darkMode, _settingsFlow.value.pureBlack)
             else -> Pair("ON", false)
         }
+        val mono = theme == "MONOCHROME"
         prefs.edit()
             .putString("theme_mode", theme)
             .putString("dark_mode", dark)
             .putBoolean("pure_black", amoled)
+            .putBoolean("is_monochrome", mono)
             .apply()
-        _settingsFlow.update { it.copy(themeMode = theme, darkMode = dark, pureBlack = amoled) }
+        _settingsFlow.update { it.copy(themeMode = theme, darkMode = dark, pureBlack = amoled, isMonochrome = mono) }
     }
 
     fun updateAccentColor(hex: String) {
@@ -428,6 +562,17 @@ class UserPreferences private constructor(context: Context) {
     fun updateFontScale(scale: Float) {
         prefs.edit().putFloat("font_scale", scale).apply()
         _settingsFlow.update { it.copy(fontScale = scale) }
+    }
+
+    fun updateDensityScaleFactor(scale: Float) {
+        val clamped = com.uta.wave.ui.theme.ThemePolicy.clampDpiScale(scale)
+        prefs.edit().putFloat("density_scale_factor", clamped).apply()
+        _settingsFlow.update { it.copy(densityScaleFactor = clamped) }
+    }
+
+    fun updateUseLiveMeshBackground(enabled: Boolean) {
+        prefs.edit().putBoolean("use_live_mesh_background", enabled).apply()
+        _settingsFlow.update { it.copy(useLiveMeshBackground = enabled) }
     }
 
     fun updateMiniplayerStyle(style: String) {
@@ -512,8 +657,37 @@ class UserPreferences private constructor(context: Context) {
     }
 
     fun updateCanvasThumbnailAnimation(enabled: Boolean) {
-        prefs.edit().putBoolean("canvas_thumbnail_animation", enabled).apply()
-        _settingsFlow.update { it.copy(canvasThumbnailAnimation = enabled) }
+        val currentStyle = currentSettings.liveCanvasStyle
+        val nextStyle = if (enabled && currentStyle == CanvasPlaybackSupport.STYLE_OFF) {
+            CanvasPlaybackSupport.STYLE_ARTWORK_BOX
+        } else {
+            currentStyle
+        }
+        prefs.edit()
+            .putBoolean("canvas_thumbnail_animation", enabled)
+            .putString("live_canvas_style", nextStyle)
+            .apply()
+        _settingsFlow.update {
+            it.copy(
+                canvasThumbnailAnimation = enabled,
+                liveCanvasStyle = nextStyle
+            )
+        }
+    }
+
+    fun updateLiveCanvasStyle(style: String) {
+        val normalized = CanvasPlaybackSupport.normalizeLiveCanvasStyle(style)
+        val enabled = normalized != CanvasPlaybackSupport.STYLE_OFF
+        prefs.edit()
+            .putString("live_canvas_style", normalized)
+            .putBoolean("canvas_thumbnail_animation", enabled)
+            .apply()
+        _settingsFlow.update {
+            it.copy(
+                liveCanvasStyle = normalized,
+                canvasThumbnailAnimation = enabled
+            )
+        }
     }
 
     fun updateLyricsAnimation(style: String) {
@@ -693,6 +867,11 @@ class UserPreferences private constructor(context: Context) {
         _settingsFlow.update { it.copy(equalizerMode = mode) }
     }
 
+    fun updateParametricEqJson(json: String) {
+        prefs.edit().putString("parametric_eq_json", json).apply()
+        _settingsFlow.update { it.copy(parametricEqJson = json) }
+    }
+
     fun updateStopOnTaskRemoved(enabled: Boolean) {
         prefs.edit().putBoolean("stop_on_task_removed", enabled).apply()
         _settingsFlow.update { it.copy(stopOnTaskRemoved = enabled) }
@@ -741,6 +920,57 @@ class UserPreferences private constructor(context: Context) {
         _settingsFlow.update { it.copy(playbackEngine = engine) }
     }
 
+    fun updateForceOpus(enabled: Boolean) {
+        prefs.edit().putBoolean("force_opus", enabled).apply()
+        _settingsFlow.update { it.copy(forceOpus = enabled) }
+    }
+
+    fun updateEnableMonochrome(enabled: Boolean) {
+        prefs.edit().putBoolean("enable_monochrome", enabled).apply()
+        _settingsFlow.update { it.copy(enableMonochrome = enabled) }
+    }
+
+    fun updatePreferMonochromeLossless(enabled: Boolean) {
+        prefs.edit().putBoolean("prefer_monochrome_lossless", enabled).apply()
+        _settingsFlow.update { it.copy(preferMonochromeLossless = enabled) }
+    }
+
+    fun updateEnableJioSaavn(enabled: Boolean) {
+        prefs.edit().putBoolean("enable_jiosaavn", enabled).apply()
+        _settingsFlow.update { it.copy(enableJioSaavn = enabled) }
+    }
+
+    fun updatePreferExtensionAudio(enabled: Boolean) {
+        prefs.edit().putBoolean("prefer_extension_audio", enabled).apply()
+        _settingsFlow.update { it.copy(preferExtensionAudio = enabled) }
+    }
+
+    fun updatePreferredAudioAddonId(addonId: String) {
+        prefs.edit().putString("preferred_audio_addon_id", addonId).apply()
+        _settingsFlow.update { it.copy(preferredAudioAddonId = addonId) }
+    }
+
+    fun updateCronetEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("cronet_enabled", enabled).apply()
+        _settingsFlow.update { it.copy(cronetEnabled = enabled) }
+    }
+
+    fun updateIpVersion(version: String) {
+        val norm = IpVersion.fromPreference(version).name
+        prefs.edit().putString("ip_version", norm).apply()
+        _settingsFlow.update { it.copy(ipVersion = norm) }
+    }
+
+    fun updateProxyConfig(hostPort: String, auth: String = "") {
+        val cleanHost = hostPort.trim()
+        val cleanAuth = auth.trim()
+        prefs.edit()
+            .putString("proxy_host_port", cleanHost)
+            .putString("proxy_auth", cleanAuth)
+            .apply()
+        _settingsFlow.update { it.copy(proxyHostPort = cleanHost, proxyAuth = cleanAuth) }
+    }
+
     fun updateCrossfadeEnabled(enabled: Boolean) {
         prefs.edit().putBoolean("crossfade_enabled", enabled).apply()
         _settingsFlow.update { it.copy(crossfadeEnabled = enabled) }
@@ -766,6 +996,16 @@ class UserPreferences private constructor(context: Context) {
         _settingsFlow.update { it.copy(automixDebugOverlay = enabled) }
     }
 
+    fun updateCrossmixLength(length: String) {
+        prefs.edit().putString("crossmix_length", length).apply()
+        _settingsFlow.update { it.copy(crossmixLength = length) }
+    }
+
+    fun updateCrossmixStyle(style: String) {
+        prefs.edit().putString("crossmix_style", style).apply()
+        _settingsFlow.update { it.copy(crossmixStyle = style) }
+    }
+
     fun updateEnableBitPerfectUsbDac(enabled: Boolean) {
         prefs.edit().putBoolean("enable_bit_perfect_usb_dac", enabled).apply()
         _settingsFlow.update { it.copy(enableBitPerfectUsbDac = enabled) }
@@ -786,6 +1026,17 @@ class UserPreferences private constructor(context: Context) {
         _settingsFlow.update { it.copy(skipSilenceInstant = enabled) }
     }
 
+    fun updateSponsorBlockEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("sponsor_block_enabled", enabled).apply()
+        _settingsFlow.update { it.copy(sponsorBlockEnabled = enabled) }
+    }
+
+    fun toggleSponsorBlockCategory(category: String) {
+        val updated = SponsorBlockCategories.toggleCategory(currentSettings.sponsorBlockCategories, category)
+        prefs.edit().putString("sponsor_block_categories", updated).apply()
+        _settingsFlow.update { it.copy(sponsorBlockCategories = updated) }
+    }
+
     fun updateAudioNormalization(enabled: Boolean) {
         prefs.edit().putBoolean("audio_normalization", enabled).apply()
         _settingsFlow.update { it.copy(audioNormalization = enabled) }
@@ -801,9 +1052,109 @@ class UserPreferences private constructor(context: Context) {
         _settingsFlow.update { it.copy(varispeed = enabled) }
     }
 
+    fun updatePodcastPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.5f, 2.5f)
+        prefs.edit().putFloat("podcast_playback_speed", clamped).apply()
+        _settingsFlow.update { it.copy(podcastPlaybackSpeed = clamped) }
+    }
+
+    fun cyclePodcastPlaybackSpeed(): Float {
+        val next = com.uta.wave.data.podcast.PodcastEpisodePolicy.nextSpeed(_settingsFlow.value.podcastPlaybackSpeed)
+        updatePodcastPlaybackSpeed(next)
+        return next
+    }
+
     fun updateSpatialAudio(enabled: Boolean) {
         prefs.edit().putBoolean("spatial_audio", enabled).apply()
         _settingsFlow.update { it.copy(spatialAudio = enabled) }
+    }
+
+    fun updateSpatialWidth(width: Float) {
+        val clamped = width.coerceIn(1.0f, 1.85f)
+        prefs.edit().putFloat("spatial_width", clamped).apply()
+        _settingsFlow.update { it.copy(spatialWidth = clamped) }
+    }
+
+    fun updateCrossfeedEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("crossfeed_enabled", enabled).apply()
+        _settingsFlow.update { it.copy(crossfeedEnabled = enabled) }
+    }
+
+    fun updateCrossfeedLevel(level: Float) {
+        val clamped = level.coerceIn(0.0f, 0.75f)
+        prefs.edit().putFloat("crossfeed_level", clamped).apply()
+        _settingsFlow.update { it.copy(crossfeedLevel = clamped) }
+    }
+
+    fun updateReverbPreset(preset: String) {
+        prefs.edit().putString("reverb_preset", preset).apply()
+        _settingsFlow.update { it.copy(reverbPreset = preset) }
+    }
+
+    fun updateReverbRoomSize(size: Float) {
+        val clamped = size.coerceIn(0.0f, 0.96f)
+        prefs.edit().putFloat("reverb_room_size", clamped).apply()
+        _settingsFlow.update { it.copy(reverbRoomSize = clamped) }
+    }
+
+    fun updateReverbWet(wet: Float) {
+        val clamped = wet.coerceIn(0.0f, 0.75f)
+        prefs.edit().putFloat("reverb_wet", clamped).apply()
+        _settingsFlow.update { it.copy(reverbWet = clamped) }
+    }
+
+    fun updateReverbDamping(damping: Float) {
+        val clamped = damping.coerceIn(0.05f, 0.95f)
+        prefs.edit().putFloat("reverb_damping", clamped).apply()
+        _settingsFlow.update { it.copy(reverbDamping = clamped) }
+    }
+
+    fun updateSpatial8dEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("spatial_8d_enabled", enabled).apply()
+        _settingsFlow.update { it.copy(spatial8dEnabled = enabled) }
+    }
+
+    fun updateSpatial8dSpeedHz(hz: Float) {
+        val clamped = hz.coerceIn(0.04f, 0.60f)
+        prefs.edit().putFloat("spatial_8d_speed_hz", clamped).apply()
+        _settingsFlow.update { it.copy(spatial8dSpeedHz = clamped) }
+    }
+
+    fun updateSpatial8dDepth(depth: Float) {
+        val clamped = depth.coerceIn(0.0f, 1.0f)
+        prefs.edit().putFloat("spatial_8d_depth", clamped).apply()
+        _settingsFlow.update { it.copy(spatial8dDepth = clamped) }
+    }
+
+    fun resetAudioLabEffects() {
+        prefs.edit()
+            .putBoolean("spatial_audio", false)
+            .putFloat("spatial_width", 1.45f)
+            .putBoolean("crossfeed_enabled", false)
+            .putFloat("crossfeed_level", 0.35f)
+            .putString("reverb_preset", "OFF")
+            .putFloat("reverb_room_size", 0.65f)
+            .putFloat("reverb_wet", 0.25f)
+            .putFloat("reverb_damping", 0.45f)
+            .putBoolean("spatial_8d_enabled", false)
+            .putFloat("spatial_8d_speed_hz", 0.14f)
+            .putFloat("spatial_8d_depth", 0.75f)
+            .apply()
+        _settingsFlow.update {
+            it.copy(
+                spatialAudio = false,
+                spatialWidth = 1.45f,
+                crossfeedEnabled = false,
+                crossfeedLevel = 0.35f,
+                reverbPreset = "OFF",
+                reverbRoomSize = 0.65f,
+                reverbWet = 0.25f,
+                reverbDamping = 0.45f,
+                spatial8dEnabled = false,
+                spatial8dSpeedHz = 0.14f,
+                spatial8dDepth = 0.75f
+            )
+        }
     }
 
     fun updateAudioOffload(enabled: Boolean) {
@@ -872,6 +1223,23 @@ class UserPreferences private constructor(context: Context) {
         _settingsFlow.update { it.copy(shufflePlaylistFirst = enabled) }
     }
 
+    fun updateQueueEditLocked(enabled: Boolean) {
+        prefs.edit().putBoolean("queue_edit_locked", enabled).apply()
+        _settingsFlow.update { it.copy(queueEditLocked = enabled) }
+    }
+
+    fun getSavedShuffleState(): Boolean = prefs.getBoolean("saved_shuffle_enabled", false)
+
+    fun setSavedShuffleState(enabled: Boolean) {
+        prefs.edit().putBoolean("saved_shuffle_enabled", enabled).apply()
+    }
+
+    fun getSavedRepeatMode(): String = prefs.getString("saved_repeat_mode", "OFF") ?: "OFF"
+
+    fun setSavedRepeatMode(modeName: String) {
+        prefs.edit().putString("saved_repeat_mode", modeName).apply()
+    }
+
     fun updatePreventDuplicateTracksInQueue(enabled: Boolean) {
         prefs.edit().putBoolean("prevent_duplicate_tracks_in_queue", enabled).apply()
         _settingsFlow.update { it.copy(preventDuplicateTracksInQueue = enabled) }
@@ -903,6 +1271,11 @@ class UserPreferences private constructor(context: Context) {
         _settingsFlow.update { it.copy(autoplayOnAutomotiveConnect = enabled) }
     }
 
+    fun updateScreenOffVolumeSkip(enabled: Boolean) {
+        prefs.edit().putBoolean("screen_off_volume_skip", enabled).apply()
+        _settingsFlow.update { it.copy(screenOffVolumeSkip = enabled) }
+    }
+
     fun updateKeepScreenOn(enabled: Boolean) {
         prefs.edit().putBoolean("keep_screen_on", enabled).apply()
         _settingsFlow.update { it.copy(keepScreenOn = enabled) }
@@ -911,6 +1284,11 @@ class UserPreferences private constructor(context: Context) {
     fun updateEnableExportAsMp3(enabled: Boolean) {
         prefs.edit().putBoolean("enable_export_as_mp3", enabled).apply()
         _settingsFlow.update { it.copy(enableExportAsMp3 = enabled) }
+    }
+
+    fun updateExportFolderUri(uri: String) {
+        prefs.edit().putString("export_folder_uri", uri).apply()
+        _settingsFlow.update { it.copy(exportFolderUri = uri) }
     }
 
     // AI Hub Updates
@@ -922,6 +1300,11 @@ class UserPreferences private constructor(context: Context) {
     fun updateAiRomanization(enabled: Boolean) {
         prefs.edit().putBoolean("ai_romanization_enabled", enabled).apply()
         _settingsFlow.update { it.copy(aiRomanizationEnabled = enabled) }
+    }
+
+    fun updateRomanizeAsMainLyrics(enabled: Boolean) {
+        prefs.edit().putBoolean("romanize_as_main_lyrics", enabled).apply()
+        _settingsFlow.update { it.copy(romanizeAsMainLyrics = enabled) }
     }
 
     fun updateAiProvider(provider: String) {
@@ -1032,6 +1415,73 @@ class UserPreferences private constructor(context: Context) {
         _settingsFlow.update { it.copy(filterExplicit = filter) }
     }
 
+    fun updateHideVideoSongs(enabled: Boolean) {
+        prefs.edit().putBoolean("hide_video_songs", enabled).apply()
+        _settingsFlow.update { it.copy(hideVideoSongs = enabled) }
+    }
+
+    fun updateHideYoutubeShorts(enabled: Boolean) {
+        prefs.edit().putBoolean("hide_youtube_shorts", enabled).apply()
+        _settingsFlow.update { it.copy(hideYoutubeShorts = enabled) }
+    }
+
+    fun getExcludedArtists(): Set<String> {
+        return com.uta.wave.data.taste.ExclusionFilter.deserializeStringSet(
+            _settingsFlow.value.excludedArtistsRaw
+        )
+    }
+
+    fun excludeArtist(artistName: String) {
+        val clean = com.uta.wave.data.taste.ExclusionFilter.primaryArtistToken(artistName)
+        if (clean.isBlank()) return
+        val updated = getExcludedArtists().toMutableSet().apply { add(clean) }
+        val encoded = com.uta.wave.data.taste.ExclusionFilter.serializeStringSet(updated)
+        prefs.edit().putString("excluded_artists_json", encoded).apply()
+        _settingsFlow.update { it.copy(excludedArtistsRaw = encoded) }
+    }
+
+    fun unexcludeArtist(artistName: String) {
+        val clean = com.uta.wave.data.taste.ExclusionFilter.primaryArtistToken(artistName)
+        val updated = getExcludedArtists().toMutableSet().apply {
+            remove(clean)
+            remove(artistName.trim().lowercase())
+        }
+        val encoded = com.uta.wave.data.taste.ExclusionFilter.serializeStringSet(updated)
+        prefs.edit().putString("excluded_artists_json", encoded).apply()
+        _settingsFlow.update { it.copy(excludedArtistsRaw = encoded) }
+    }
+
+    fun getTrackSkipCounts(): Map<String, Int> {
+        return com.uta.wave.data.taste.ExclusionFilter.deserializeIntMap(
+            _settingsFlow.value.trackSkipCountsRaw
+        )
+    }
+
+    fun recordTrackSkip(trackId: String) {
+        if (trackId.isBlank()) return
+        val updated = getTrackSkipCounts().toMutableMap()
+        updated[trackId] = (updated[trackId] ?: 0) + 1
+        // Cap persisted skip map to latest 400 entries so prefs stay tiny.
+        val trimmed = if (updated.size > 400) {
+            updated.entries.toList().takeLast(400).associate { it.key to it.value }
+        } else {
+            updated
+        }
+        val encoded = com.uta.wave.data.taste.ExclusionFilter.serializeIntMap(trimmed)
+        prefs.edit().putString("track_skip_counts_json", encoded).apply()
+        _settingsFlow.update { it.copy(trackSkipCountsRaw = encoded) }
+    }
+
+    fun resetTrackSkip(trackId: String) {
+        if (trackId.isBlank()) return
+        val current = getTrackSkipCounts()
+        if (!current.containsKey(trackId)) return
+        val updated = current.toMutableMap().apply { remove(trackId) }
+        val encoded = com.uta.wave.data.taste.ExclusionFilter.serializeIntMap(updated)
+        prefs.edit().putString("track_skip_counts_json", encoded).apply()
+        _settingsFlow.update { it.copy(trackSkipCountsRaw = encoded) }
+    }
+
     fun updateDiscoveryFeedSource(source: String) {
         prefs.edit().putString("discovery_feed_source", source).apply()
         _settingsFlow.update { it.copy(discoveryFeedSource = source) }
@@ -1040,6 +1490,16 @@ class UserPreferences private constructor(context: Context) {
     fun updateLyricsProviderPriority(provider: String) {
         prefs.edit().putString("lyrics_provider_priority", provider).apply()
         _settingsFlow.update { it.copy(lyricsProviderPriority = provider) }
+    }
+
+    fun updateLyricsProviderOrder(order: String) {
+        prefs.edit().putString("lyrics_provider_order", order).apply()
+        _settingsFlow.update { it.copy(lyricsProviderOrder = order) }
+    }
+
+    fun updateDisabledLyricsProviders(disabled: String) {
+        prefs.edit().putString("disabled_lyrics_providers", disabled).apply()
+        _settingsFlow.update { it.copy(disabledLyricsProviders = disabled) }
     }
 
     // Privacy Updates
@@ -1053,6 +1513,29 @@ class UserPreferences private constructor(context: Context) {
         _settingsFlow.update { it.copy(pauseSearchHistory = pause) }
     }
 
+    fun recordSearchQuery(query: String) {
+        val updated = HistoryPolicy.updateRecentSearchList(
+            existing = _searchHistoryFlow.value,
+            newQuery = query,
+            pauseSearchHistory = currentSettings.pauseSearchHistory
+        )
+        if (updated == _searchHistoryFlow.value) return
+        prefs.edit().putString("recent_search_history", HistoryPolicy.encodeSearchHistory(updated)).apply()
+        _searchHistoryFlow.value = updated
+    }
+
+    fun removeSearchQuery(query: String) {
+        val updated = HistoryPolicy.removeRecentSearchItem(_searchHistoryFlow.value, query)
+        if (updated == _searchHistoryFlow.value) return
+        prefs.edit().putString("recent_search_history", HistoryPolicy.encodeSearchHistory(updated)).apply()
+        _searchHistoryFlow.value = updated
+    }
+
+    fun clearSearchHistory() {
+        prefs.edit().remove("recent_search_history").apply()
+        _searchHistoryFlow.value = emptyList()
+    }
+
     fun updateAnonymousDiagnostics(enabled: Boolean) {
         prefs.edit().putBoolean("anonymous_diagnostics", enabled).apply()
         _settingsFlow.update { it.copy(anonymousDiagnostics = enabled) }
@@ -1062,6 +1545,92 @@ class UserPreferences private constructor(context: Context) {
     fun updateAutoBackupSchedule(schedule: String) {
         prefs.edit().putString("auto_backup_schedule", schedule).apply()
         _settingsFlow.update { it.copy(autoBackupSchedule = schedule) }
+    }
+
+    fun exportAllPreferencesJson(): String {
+        val root = JSONObject()
+        prefs.all.forEach { (key, value) ->
+            when (value) {
+                is Boolean -> root.put(key, JSONObject().put("t", "b").put("v", value))
+                is Int -> root.put(key, JSONObject().put("t", "i").put("v", value))
+                is Long -> root.put(key, JSONObject().put("t", "l").put("v", value))
+                is Float -> root.put(key, JSONObject().put("t", "f").put("v", value.toDouble()))
+                is String -> root.put(key, JSONObject().put("t", "s").put("v", value))
+                is Set<*> -> {
+                    val arr = JSONArray()
+                    value.filterIsInstance<String>().forEach { arr.put(it) }
+                    root.put(key, JSONObject().put("t", "ss").put("v", arr))
+                }
+            }
+        }
+        return root.toString(2)
+    }
+
+    fun importAllPreferencesJson(rawJson: String): Boolean {
+        return try {
+            val root = JSONObject(rawJson)
+            val editor = prefs.edit()
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val obj = root.optJSONObject(key) ?: continue
+                when (obj.optString("t")) {
+                    "b" -> editor.putBoolean(key, obj.optBoolean("v"))
+                    "i" -> editor.putInt(key, obj.optInt("v"))
+                    "l" -> editor.putLong(key, obj.optLong("v"))
+                    "f" -> editor.putFloat(key, obj.optDouble("v").toFloat())
+                    "s" -> editor.putString(key, obj.optString("v"))
+                    "ss" -> {
+                        val arr = obj.optJSONArray("v")
+                        val set = LinkedHashSet<String>()
+                        if (arr != null) {
+                            for (i in 0 until arr.length()) {
+                                set.add(arr.optString(i))
+                            }
+                        }
+                        editor.putStringSet(key, set)
+                    }
+                }
+            }
+            editor.commit()
+            _settingsFlow.value = loadSettings()
+            _searchHistoryFlow.value = loadSearchHistory()
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    // Local Audio Scanner Filter Updates
+    fun getLocalScanFilterConfig(): com.uta.wave.data.local.LocalScanFilterConfig {
+        val s = _settingsFlow.value
+        return com.uta.wave.data.local.LocalScanFilterConfig(
+            minDurationSeconds = s.localMinDurationSec,
+            excludeJunkFolders = s.localExcludeJunkFolders,
+            includedFolders = com.uta.wave.data.local.LocalScannerPolicy.decodeFolderSet(s.localIncludedFoldersRaw),
+            excludedFolders = com.uta.wave.data.local.LocalScannerPolicy.decodeFolderSet(s.localExcludedFoldersRaw)
+        )
+    }
+
+    fun updateLocalMinDurationSec(seconds: Int) {
+        val clamped = seconds.coerceIn(0, 180)
+        prefs.edit().putInt("local_min_duration_sec", clamped).apply()
+        _settingsFlow.update { it.copy(localMinDurationSec = clamped) }
+    }
+
+    fun updateLocalExcludeJunkFolders(enabled: Boolean) {
+        prefs.edit().putBoolean("local_exclude_junk_folders", enabled).apply()
+        _settingsFlow.update { it.copy(localExcludeJunkFolders = enabled) }
+    }
+
+    fun updateLocalIncludedFoldersRaw(raw: String) {
+        prefs.edit().putString("local_included_folders_raw", raw).apply()
+        _settingsFlow.update { it.copy(localIncludedFoldersRaw = raw) }
+    }
+
+    fun updateLocalExcludedFoldersRaw(raw: String) {
+        prefs.edit().putString("local_excluded_folders_raw", raw).apply()
+        _settingsFlow.update { it.copy(localExcludedFoldersRaw = raw) }
     }
 
     // Liquid Glass & Optics Updates (Permanent)
@@ -1138,6 +1707,34 @@ class UserPreferences private constructor(context: Context) {
     fun updateEnableHighRefreshRate(enabled: Boolean) {
         prefs.edit().putBoolean("enable_high_refresh_rate", enabled).apply()
         _settingsFlow.update { it.copy(enableHighRefreshRate = enabled) }
+    }
+
+    fun updateListenBrainzEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("listenbrainz_enabled", enabled).apply()
+        _settingsFlow.update { it.copy(listenBrainzEnabled = enabled) }
+    }
+
+    fun updateListenBrainzCredentials(token: String, username: String = "") {
+        val cleanToken = token.trim()
+        val cleanUser = username.trim()
+        prefs.edit()
+            .putString("listenbrainz_token", cleanToken)
+            .putString("listenbrainz_username", cleanUser)
+            .apply()
+        _settingsFlow.update {
+            it.copy(listenBrainzToken = cleanToken, listenBrainzUsername = cleanUser)
+        }
+    }
+
+    fun clearListenBrainz() {
+        prefs.edit()
+            .putBoolean("listenbrainz_enabled", false)
+            .remove("listenbrainz_token")
+            .remove("listenbrainz_username")
+            .apply()
+        _settingsFlow.update {
+            it.copy(listenBrainzEnabled = false, listenBrainzToken = "", listenBrainzUsername = "")
+        }
     }
 
     fun resetLiquidGlassToDefaults() {

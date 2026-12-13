@@ -37,6 +37,7 @@ object AiPlaylistGenerator {
         context: Context,
         prompt: String,
         songCount: Int = 15,
+        weatherContext: WeatherInfo? = null,
         onProgress: (step: String, current: Int, total: Int) -> Unit = { _, _, _ -> }
     ): AiGeneratedPlaylistResult? = withContext(Dispatchers.IO) {
         val prefs = UserPreferences.getInstance(context)
@@ -45,8 +46,15 @@ object AiPlaylistGenerator {
         val openRouterKey = prefs.currentSettings.aiApiKey.trim()
         val provider = prefs.currentSettings.aiProvider
 
+        val effectivePrompt = if (weatherContext != null) {
+            val weatherDesc = "${weatherContext.locationLabel}: ${weatherContext.temperatureC.toInt()}°C, ${weatherContext.condition} (${if (weatherContext.isDay) "Daytime" else "Night"}, ${weatherContext.humidity}% humidity)"
+            "$prompt — Atmosphere weather condition: $weatherDesc"
+        } else {
+            prompt
+        }
+
         onProgress("Consulting AI Music Curator...", 0, songCount)
-        AppLogger.i("Starting AI playlist generation for prompt: \"$prompt\" (count: $songCount, provider: $provider)")
+        AppLogger.i("Starting AI playlist generation for prompt: \"$effectivePrompt\" (count: $songCount, provider: $provider)")
 
         val systemPrompt = """
             You are a master music curator and DJ with encyclopedic knowledge of all genres, eras, and moods.
@@ -74,28 +82,28 @@ object AiPlaylistGenerator {
         """.trimIndent()
 
         val rawAiResponse = callAiLlm(
-            userPrompt = "Vibe/Theme: $prompt\nSong count: $songCount songs",
+            userPrompt = "Vibe/Theme: $effectivePrompt\nSong count: $songCount songs",
             systemPrompt = systemPrompt,
             geminiKey = geminiKey,
             openRouterKey = openRouterKey,
             provider = provider
         )
 
-        if (rawAiResponse.isNullOrBlank()) {
-            AppLogger.e("AI provider returned empty response")
-            onProgress("AI connection failed. Please check your network or API key in Settings.", 0, songCount)
-            return@withContext null
+        val cleanJson = rawAiResponse?.let { cleanJsonString(it) }
+        val parsedJson = cleanJson?.let {
+            runCatching { JSONObject(it) }.getOrNull()
         }
 
-        onProgress("Parsing playlist structure...", 0, songCount)
-        val cleanJson = cleanJsonString(rawAiResponse)
-
-        val parsedJson = try {
-            JSONObject(cleanJson)
-        } catch (e: Exception) {
-            AppLogger.e("Failed to parse AI JSON response: $rawAiResponse", e)
-            onProgress("Failed to parse music curator response.", 0, songCount)
-            return@withContext null
+        if (parsedJson == null) {
+            AppLogger.w("AI JSON unavailable or malformed; invoking keyless InnerTube mood curation fallback")
+            return@withContext generateKeylessInnerTubeFallback(
+                localDatabase = localDatabase,
+                prefs = prefs,
+                prompt = prompt,
+                weather = weatherContext,
+                songCount = songCount,
+                onProgress = onProgress
+            )
         }
 
         val playlistName = parsedJson.optString("name", "AI: $prompt")
@@ -142,19 +150,82 @@ object AiPlaylistGenerator {
             return@withContext null
         }
 
-        onProgress("Building \"$playlistName\" (${resolvedTracks.size} songs)...", totalSongsToSearch, totalSongsToSearch)
+        val settings = prefs.settingsFlow.value
+        val filteredTracks = com.uta.wave.data.taste.ExclusionFilter.filterTracks(
+            tracks = resolvedTracks.distinctBy { it.videoId },
+            hiddenTrackIds = localDatabase.queryHiddenTrackIdsSync(),
+            excludedArtists = com.uta.wave.data.taste.ExclusionFilter.deserializeStringSet(settings.excludedArtistsRaw),
+            skipCounts = com.uta.wave.data.taste.ExclusionFilter.deserializeIntMap(settings.trackSkipCountsRaw)
+        )
+
+        onProgress("Building \"$playlistName\" (${filteredTracks.size} songs)...", totalSongsToSearch, totalSongsToSearch)
 
         val newPlaylistId = localDatabase.createPlaylist(playlistName, playlistDesc)
-        localDatabase.addTracksToPlaylist(newPlaylistId, resolvedTracks)
+        localDatabase.addTracksToPlaylist(newPlaylistId, filteredTracks)
 
-        AppLogger.i("Successfully generated AI playlist '$playlistName' (id: $newPlaylistId) with ${resolvedTracks.size} tracks")
+        AppLogger.i("Successfully generated AI playlist '$playlistName' (id: $newPlaylistId) with ${filteredTracks.size} tracks")
         onProgress("Playlist ready!", totalSongsToSearch, totalSongsToSearch)
 
         AiGeneratedPlaylistResult(
             playlistId = newPlaylistId,
             name = playlistName,
             description = playlistDesc,
-            tracks = resolvedTracks
+            tracks = filteredTracks
+        )
+    }
+
+    private suspend fun generateKeylessInnerTubeFallback(
+        localDatabase: LocalDatabase,
+        prefs: UserPreferences,
+        prompt: String,
+        weather: WeatherInfo?,
+        songCount: Int,
+        onProgress: (step: String, current: Int, total: Int) -> Unit
+    ): AiGeneratedPlaylistResult? {
+        val queries = OpenMeteoWeatherParser.buildKeylessFallbackQueries(prompt, weather)
+        val collected = LinkedHashMap<String, TrackItem>()
+        for ((idx, q) in queries.withIndex()) {
+            onProgress("Searching tracks for \"$q\"...", idx + 1, queries.size)
+            val hits = runCatching { innerTubeClient.search(q) }.getOrDefault(emptyList())
+            hits.forEach { t ->
+                if (!collected.containsKey(t.videoId)) collected[t.videoId] = t
+            }
+            if (collected.size >= songCount * 2) break
+        }
+
+        val settings = prefs.settingsFlow.value
+        val filtered = com.uta.wave.data.taste.ExclusionFilter.filterTracks(
+            tracks = collected.values.toList(),
+            hiddenTrackIds = localDatabase.queryHiddenTrackIdsSync(),
+            excludedArtists = com.uta.wave.data.taste.ExclusionFilter.deserializeStringSet(settings.excludedArtistsRaw),
+            skipCounts = com.uta.wave.data.taste.ExclusionFilter.deserializeIntMap(settings.trackSkipCountsRaw)
+        ).take(songCount)
+
+        if (filtered.isEmpty()) {
+            onProgress("Could not find matching tracks right now.", 0, songCount)
+            return null
+        }
+
+        val playlistName = if (weather != null) {
+            "${weather.weatherEmoji} ${weather.condition} Mix"
+        } else {
+            prompt.split(" ").filter { it.isNotBlank() }.take(4).joinToString(" ")
+                .ifBlank { "Curated Mood Mix" }
+        }
+        val playlistDesc = if (weather != null) {
+            "Weather-synced keyless mix for ${weather.summaryBadgeText}"
+        } else {
+            "Curated automatically from \"$prompt\""
+        }
+
+        val newPlaylistId = localDatabase.createPlaylist(playlistName, playlistDesc)
+        localDatabase.addTracksToPlaylist(newPlaylistId, filtered)
+        onProgress("Playlist ready!", filtered.size, filtered.size)
+        return AiGeneratedPlaylistResult(
+            playlistId = newPlaylistId,
+            name = playlistName,
+            description = playlistDesc,
+            tracks = filtered
         )
     }
 

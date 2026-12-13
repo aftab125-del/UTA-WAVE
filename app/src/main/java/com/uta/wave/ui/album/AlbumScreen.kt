@@ -1,6 +1,8 @@
 package com.uta.wave.ui.album
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +35,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,6 +59,7 @@ import coil.compose.AsyncImage
 import com.uta.wave.data.innertube.AlbumPage
 import com.uta.wave.data.innertube.InnerTubeClient
 import com.uta.wave.data.innertube.TrackItem
+import com.uta.wave.data.metadata.SongDnaRepository
 import com.uta.wave.ui.components.AmbientCanvas
 import com.uta.wave.ui.theme.TextMuted
 import com.uta.wave.ui.theme.TextPrimary
@@ -73,8 +78,12 @@ fun AlbumScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val innerTubeClient = remember { InnerTubeClient() }
+    val dnaRepo = remember(context) { SongDnaRepository(context) }
     var albumPage by remember { mutableStateOf<AlbumPage?>(null) }
+    var wikiAlbumNotes by remember { mutableStateOf<String?>(null) }
+    var notesExpanded by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
@@ -85,6 +94,8 @@ fun AlbumScreen(
     LaunchedEffect(albumIdOrName) {
         isLoading = true
         errorMsg = null
+        wikiAlbumNotes = null
+        notesExpanded = false
         val resolvedId = if (albumIdOrName.startsWith("MPREb_") || albumIdOrName.startsWith("OLAK5uy_")) {
             albumIdOrName
         } else {
@@ -94,10 +105,14 @@ fun AlbumScreen(
         val page = innerTubeClient.getAlbum(resolvedId)
         if (page != null) {
             albumPage = page
+            isLoading = false
+            if (page.description.isNullOrBlank()) {
+                wikiAlbumNotes = dnaRepo.fetchAlbumNotes(page.title, page.artist)
+            }
         } else {
             errorMsg = "Could not load album tracklist"
+            isLoading = false
         }
-        isLoading = false
     }
 
     Box(
@@ -328,6 +343,56 @@ fun AlbumScreen(
                                         contentDescription = "Shuffle",
                                         tint = Color.White,
                                         modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 2b. Album Notes / About Album Card
+                    item {
+                        val fallbackSummary = remember(page) {
+                            val yearText = if (!page.year.isNullOrBlank()) ", released in ${page.year}" else ""
+                            "${page.title} is an album by ${page.artist}$yearText featuring ${page.tracks.size} tracks."
+                        }
+                        val notesText = page.description?.takeIf { it.isNotBlank() }
+                            ?: wikiAlbumNotes?.takeIf { it.isNotBlank() }
+                            ?: fallbackSummary
+
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color(0xFF1D1524),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 22.dp)
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Text(
+                                    text = "ALBUM NOTES",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.sp
+                                    ),
+                                    color = Color(0xFFF3D7EC)
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = notesText,
+                                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
+                                    color = TextSecondary,
+                                    maxLines = if (notesExpanded) Int.MAX_VALUE else 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.animateContentSize()
+                                )
+                                if (notesText.length > 140) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = if (notesExpanded) "Show less" else "Read more",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = Color(0xFFF3D7EC),
+                                        modifier = Modifier.clickable { notesExpanded = !notesExpanded }
                                     )
                                 }
                             }

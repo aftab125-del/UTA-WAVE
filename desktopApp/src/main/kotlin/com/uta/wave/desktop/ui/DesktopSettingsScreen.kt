@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.uta.wave.desktop.account.DesktopUserProfile
+import com.uta.wave.desktop.connect.DesktopConnectManager
 import com.uta.wave.desktop.data.DesktopAppSettings
 import com.uta.wave.desktop.data.DesktopDatabase
 import com.uta.wave.desktop.data.DesktopPreferences
@@ -443,7 +444,139 @@ fun DesktopSettingsScreen(
                 }
             }
 
-            // 5. Storage, Cache & Data Management Card
+            // 5. Wave Connect (LAN & ADB USB Continuity)
+            item {
+                val connectManager = remember { DesktopConnectManager.getInstance() }
+                val peers by connectManager.peers.collectAsState()
+                val pairedId by connectManager.pairedPeerId.collectAsState()
+                val pairedName by connectManager.pairedPeerName.collectAsState()
+                val activeRemote by connectManager.activeRemotePeer.collectAsState()
+                val syncBusy by connectManager.syncBusy.collectAsState()
+                val syncDetails by connectManager.syncDetails.collectAsState()
+                val connectStatus by connectManager.statusMessage.collectAsState()
+                val listenPort by connectManager.listeningPort.collectAsState()
+                var manualIp by remember { mutableStateOf("127.0.0.1") }
+
+                SettingsCard(title = "Wave Connect (Android Continuity & Sync)", icon = Icons.Default.Devices) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            text = "This Desktop: ${connectManager.deviceName} · Port $listenPort",
+                            fontSize = 12.sp,
+                            color = Color.White.copy(alpha = 0.65f)
+                        )
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = manualIp,
+                                onValueChange = { manualIp = it },
+                                label = { Text("Phone LAN IP or ADB Loopback (127.0.0.1)", fontSize = 11.sp) },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Button(
+                                onClick = { connectManager.addManualUsbOrLanPeer(manualIp, 45870) },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8B5CF6)),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text("Probe", fontSize = 12.sp)
+                            }
+                        }
+
+                        if (!pairedId.isNullOrBlank()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF1F2335))
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column {
+                                    Text(
+                                        text = "Paired: ${pairedName ?: pairedId}",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF4ADE80)
+                                    )
+                                    Text(
+                                        text = "Account: ${syncDetails.accountStatus} · Playlists: ${syncDetails.playlistsStatus}",
+                                        fontSize = 11.sp,
+                                        color = Color.White.copy(alpha = 0.6f)
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(
+                                        enabled = !syncBusy,
+                                        onClick = { connectManager.forceSyncNow() }
+                                    ) {
+                                        Text(if (syncBusy) "Syncing..." else "Force Sync", fontSize = 11.5.sp)
+                                    }
+                                    TextButton(onClick = { connectManager.unpair() }) {
+                                        Text("Unpair", color = Color(0xFFEF4444), fontSize = 11.5.sp)
+                                    }
+                                }
+                            }
+                        }
+
+                        if (peers.isEmpty()) {
+                            Text(
+                                text = "Searching LAN/USB for UTA-wave Android... For restricted Wi-Fi, run: adb forward tcp:45870 tcp:45870 && adb reverse tcp:45871 tcp:45871",
+                                fontSize = 11.5.sp,
+                                color = Color.White.copy(alpha = 0.5f)
+                            )
+                        } else {
+                            peers.forEach { peer ->
+                                val isPaired = peer.id == pairedId
+                                val isControlling = activeRemote?.id == peer.id
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF1A1D2B))
+                                        .padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(peer.name, fontWeight = FontWeight.SemiBold, color = Color.White, fontSize = 13.sp)
+                                        Text("${peer.host}:${peer.port}", fontSize = 11.sp, color = Color.White.copy(alpha = 0.5f))
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        if (!isPaired) {
+                                            Button(
+                                                onClick = { connectManager.startPairing(peer) },
+                                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8B5CF6))
+                                            ) {
+                                                Text("Pair (PIN)", fontSize = 11.5.sp)
+                                            }
+                                        } else {
+                                            OutlinedButton(onClick = { connectManager.continueFromPeer(peer) }) {
+                                                Text("Continue Here", fontSize = 11.5.sp)
+                                            }
+                                            Button(
+                                                onClick = {
+                                                    if (isControlling) connectManager.disconnectRemoteControl()
+                                                    else connectManager.handoffToPeer(peer)
+                                                },
+                                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8B5CF6))
+                                            ) {
+                                                Text(if (isControlling) "Stop Remote" else "Play on Phone", fontSize = 11.5.sp)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (!connectStatus.isNullOrBlank()) {
+                            Text(connectStatus.orEmpty(), fontSize = 11.5.sp, color = Color(0xFFC084FC))
+                        }
+                    }
+                }
+            }
+
+            // 6. Storage, Cache & Data Management Card
             item {
                 SettingsCard(title = "Storage & Cache Management", icon = Icons.Default.Storage) {
                     val formattedMb = "%.1f MB".format(cacheSizeBytes / (1024.0 * 1024.0))

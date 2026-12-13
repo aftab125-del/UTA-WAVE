@@ -60,9 +60,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.uta.wave.data.ai.AiGeneratedPlaylistResult
 import com.uta.wave.data.ai.AiPlaylistGenerator
+import com.uta.wave.data.ai.OpenMeteoWeatherEngine
+import com.uta.wave.data.ai.OpenMeteoWeatherParser
+import com.uta.wave.data.ai.WeatherInfo
 import com.uta.wave.data.innertube.TrackItem
 import com.uta.wave.data.local.LocalDatabase
 import com.uta.wave.data.local.PlaylistRecord
+import com.uta.wave.data.preferences.UserPreferences
 import com.uta.wave.ui.recognizer.BlushRose
 import com.uta.wave.ui.recognizer.DarkBlushText
 import com.uta.wave.ui.theme.CardBorder
@@ -97,6 +101,11 @@ fun AiPlaylistStudioSheet(
 
     var userPrompt by remember { mutableStateOf("") }
     var selectedCount by remember { mutableIntStateOf(15) }
+    var weatherCityQuery by remember { mutableStateOf("") }
+    var syncedWeather by remember { mutableStateOf<WeatherInfo?>(null) }
+    var isFetchingWeather by remember { mutableStateOf(false) }
+    val weatherEngine = remember { OpenMeteoWeatherEngine() }
+    val userPrefs = remember { UserPreferences.getInstance(context) }
 
     var isGenerating by remember { mutableStateOf(false) }
     var currentProgressStep by remember { mutableStateOf("") }
@@ -397,6 +406,116 @@ fun AiPlaylistStudioSheet(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
+                // Keyless Open-Meteo Weather-to-Mood Sync Card
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF1E1724))
+                        .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
+                        .padding(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Open-Meteo Weather Vibe (Keyless)",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            ),
+                            color = BlushRose
+                        )
+                        if (syncedWeather != null) {
+                            Text(
+                                text = "Clear",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextMuted,
+                                modifier = Modifier.clickable { syncedWeather = null }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = weatherCityQuery,
+                            onValueChange = { weatherCityQuery = it },
+                            placeholder = {
+                                Text("City (blank = region auto)", color = TextMuted, fontSize = 11.sp)
+                            },
+                            singleLine = true,
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = Color(0xFF140F19),
+                                unfocusedContainerColor = Color(0xFF140F19),
+                                focusedTextColor = TextPrimary,
+                                unfocusedTextColor = TextPrimary,
+                                focusedIndicatorColor = BlushRose,
+                                unfocusedIndicatorColor = CardBorder
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        Button(
+                            enabled = !isFetchingWeather,
+                            onClick = {
+                                isFetchingWeather = true
+                                scope.launch {
+                                    val w = weatherEngine.fetchWeatherForCityOrRegion(
+                                        cityQuery = weatherCityQuery.takeIf { it.isNotBlank() },
+                                        countryCode = userPrefs.settingsFlow.value.contentCountry
+                                    )
+                                    isFetchingWeather = false
+                                    if (w != null) {
+                                        syncedWeather = w
+                                        userPrompt = OpenMeteoWeatherParser.buildWeatherMusicPrompt(w)
+                                    } else {
+                                        Toast.makeText(
+                                            context,
+                                            "Could not fetch weather right now",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E1E36)),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            if (isFetchingWeather) {
+                                CircularProgressIndicator(
+                                    color = BlushRose,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            } else {
+                                Text("Sync Weather", color = BlushRose, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    syncedWeather?.let { w ->
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = w.summaryBadgeText,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 11.sp
+                            ),
+                            color = TextPrimary
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
                 Text(
                     text = "Vibe Presets",
                     style = MaterialTheme.typography.labelMedium.copy(
@@ -485,6 +604,7 @@ fun AiPlaylistStudioSheet(
                                 context = context,
                                 prompt = promptToUse,
                                 songCount = selectedCount,
+                                weatherContext = syncedWeather,
                                 onProgress = { step, current, total ->
                                     currentProgressStep = step
                                     progressCurrent = current

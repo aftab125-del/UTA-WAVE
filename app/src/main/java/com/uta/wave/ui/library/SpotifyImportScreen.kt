@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material3.AlertDialog
@@ -33,6 +34,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,10 +73,22 @@ fun SpotifyImportScreen(
     }
 
     var showLinkDialog by remember { mutableStateOf(false) }
+    var showSpotifySession by remember { mutableStateOf(false) }
+    val spotifySession by remember {
+        com.uta.wave.data.spotify.SpotifySessionManager.getInstance(context).session
+    }.collectAsState()
     var spotifyLinkInput by remember { mutableStateOf("") }
     var isImporting by remember { mutableStateOf(false) }
     var importStatusText by remember { mutableStateOf("") }
     var currentTrackText by remember { mutableStateOf("") }
+
+    if (showSpotifySession) {
+        SpotifyConnectedLibraryScreen(
+            onBack = { showSpotifySession = false },
+            modifier = modifier
+        )
+        return
+    }
 
     Box(
         modifier = modifier
@@ -126,7 +140,7 @@ fun SpotifyImportScreen(
                 modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
             )
 
-            // Grouped Container Card with ONLY ONE OPTION: "import by pasting playlist link"
+            // Grouped Container Card: Web Session (sp_dc) + Public Link Import
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -134,6 +148,24 @@ fun SpotifyImportScreen(
                     .background(SurfaceDark)
                     .border(1.dp, CardBorder.copy(alpha = 0.8f), RoundedCornerShape(20.dp))
             ) {
+                SpotifyRowItem(
+                    icon = Icons.Default.AccountCircle,
+                    title = if (spotifySession != null) {
+                        "Spotify Account · ${spotifySession?.displayName ?: "Connected"}"
+                    } else {
+                        "Connect Spotify account (sp_dc)"
+                    },
+                    subtitle = "Access private playlists, Liked Songs & Spotify Queue (no API key)",
+                    onClick = { showSpotifySession = true }
+                )
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(CardBorder.copy(alpha = 0.5f))
+                )
+
                 SpotifyRowItem(
                     icon = Icons.Default.Link,
                     title = "Import by pasting playlist link",

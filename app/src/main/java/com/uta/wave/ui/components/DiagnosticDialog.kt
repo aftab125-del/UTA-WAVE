@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.uta.wave.player.AppLogger
 import com.uta.wave.player.WavePlayerState
+import com.uta.wave.player.dsp.AudioTelemetryHelper
 import com.uta.wave.ui.theme.CardBorder
 import com.uta.wave.ui.theme.ElectricViolet
 import com.uta.wave.ui.theme.ObsidianBackground
@@ -147,6 +148,21 @@ fun DiagnosticSheet(
                             text = "Track: ${it.title} (${it.videoId})",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary,
+                            maxLines = 1
+                        )
+                    }
+                    val telemetrySummary = AudioTelemetryHelper.formatTelemetrySummary(playerState.audioTelemetry)
+                    Text(
+                        text = "Codec: $telemetrySummary",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ElectricViolet,
+                        maxLines = 1
+                    )
+                    if (playerState.audioTelemetry.activeDspNodes.isNotEmpty()) {
+                        Text(
+                            text = "DSP: ${playerState.audioTelemetry.activeDspNodes.joinToString(" -> ")}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted,
                             maxLines = 1
                         )
                     }

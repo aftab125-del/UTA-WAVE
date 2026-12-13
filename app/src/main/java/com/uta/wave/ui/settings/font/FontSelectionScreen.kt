@@ -103,12 +103,16 @@ fun FontSelectionScreen(
             scope.launch {
                 withContext(Dispatchers.IO) {
                     try {
-                        val inputStream = context.contentResolver.openInputStream(it)
-                        val file = File(context.filesDir, "custom_font.ttf")
-                        FileOutputStream(file).use { outputStream ->
-                            inputStream?.copyTo(outputStream)
-                        }
-                        inputStream?.close()
+                        val fileName = if (it.toString().lowercase().endsWith(".otf")) "custom_font.otf" else "custom_font.ttf"
+                        val file = File(context.filesDir, fileName)
+                        context.contentResolver.openInputStream(it)?.use { inputStream ->
+                            FileOutputStream(file).use { outputStream ->
+                                inputStream.copyTo(outputStream)
+                            }
+                        } ?: throw IllegalStateException("Cannot read selected file")
+
+                        val validated = android.graphics.Typeface.createFromFile(file)
+                        checkNotNull(validated) { "Unsupported font format" }
 
                         prefs.updateCustomFontPath(file.absolutePath)
                         prefs.updateSelectedFont(AppFont.CUSTOM.value)
@@ -118,7 +122,7 @@ fun FontSelectionScreen(
                         }
                     } catch (e: Exception) {
                         withContext(Dispatchers.Main) {
-                            Toast.makeText(context, "Failed to load font: ${e.message}", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Failed to load font (.ttf / .otf): ${e.message}", Toast.LENGTH_SHORT).show()
                         }
                     }
                 }

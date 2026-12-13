@@ -10,8 +10,13 @@ data class TrackItem(
     val durationSeconds: Int = 0,
     val isSynced: Boolean = false,
     val artistId: String? = null,        // e.g. "UCDxKh1gFWeYsqePvgVzmPoQ"
-    val albumId: String? = null         // e.g. "MPREb_n4bQGzZvAyb"
-)
+    val albumId: String? = null,         // e.g. "MPREb_n4bQGzZvAyb"
+    val isExplicit: Boolean = false,
+    val musicVideoType: String? = null
+) {
+    val isVideoSong: Boolean
+        get() = musicVideoType == "MUSIC_VIDEO_TYPE_OMV" || musicVideoType == "MUSIC_VIDEO_TYPE_UGC"
+}
 
 data class ArtistCard(
     val id: String,                     // browseId, e.g. "UC..."
@@ -47,7 +52,48 @@ data class AlbumPage(
     val artistId: String? = null,
     val year: String? = null,
     val artworkUrl: String? = null,
-    val tracks: List<TrackItem> = emptyList()
+    val tracks: List<TrackItem> = emptyList(),
+    val description: String? = null
+)
+
+data class SongMediaInfo(
+    val videoId: String,
+    val title: String? = null,
+    val author: String? = null,
+    val authorId: String? = null,
+    val authorThumbnail: String? = null,
+    val description: String? = null,
+    val subscribers: String? = null,
+    val uploadDate: String? = null,
+    val viewCount: Long? = null
+)
+
+data class PodcastShowItem(
+    val id: String,                     // e.g. "MPSP..."
+    val title: String,
+    val author: String? = null,
+    val artworkUrl: String? = null,
+    val subtitle: String? = null
+)
+
+data class PodcastShowDetail(
+    val show: PodcastShowItem,
+    val description: String? = null,
+    val episodes: List<TrackItem> = emptyList()
+)
+
+data class PodcastHomeShelf(
+    val title: String,
+    val shows: List<PodcastShowItem> = emptyList(),
+    val episodes: List<TrackItem> = emptyList()
+)
+
+data class VideoTrackOption(
+    val label: String,
+    val height: Int,
+    val videoUrl: String,
+    val audioUrl: String? = null,
+    val isMuxed: Boolean = true
 )
 
 enum class SearchCategory(val label: String, val param: String?) {
@@ -80,16 +126,28 @@ data class StreamInfo(
     val bitrate: Long = 128000
 )
 
+data class WordTimestamp(
+    val text: String,
+    val startMs: Long,
+    val endMs: Long
+)
+
 data class LyricLine(
     val timestampMs: Long,
-    val text: String
+    val text: String,
+    val words: List<WordTimestamp> = emptyList(),
+    val agent: String? = null,
+    val isBackground: Boolean = false,
+    val romanizedText: String? = null,
+    val translatedText: String? = null
 )
 
 data class LyricsResult(
     val lines: List<LyricLine> = emptyList(),
     val isSynced: Boolean = false,
     val plainText: String = "",
-    val provider: String = "LrcLib"
+    val provider: String = "LrcLib",
+    val hasWordSync: Boolean = false
 )
 
 data class UserAccountInfo(
