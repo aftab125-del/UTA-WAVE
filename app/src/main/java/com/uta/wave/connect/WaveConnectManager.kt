@@ -208,22 +208,31 @@ class WaveConnectManager private constructor(private val appContext: Context) {
     @Volatile
     private var running = false
 
+    @Volatile
+    private var foregroundDiscoveryActive = true
+
     fun attachBridge(playbackBridge: AndroidPlaybackConnectBridge) {
         bridge = playbackBridge
+    }
+
+    @Synchronized
+    fun setForegroundDiscoveryActive(active: Boolean) {
+        foregroundDiscoveryActive = active
+        if (!running) return
+        if (active) {
+            startDiscoveryTransports()
+        } else {
+            val pairingInFlight = _pairingSession.value != null || _incomingPairRequest.value != null
+            if (!pairingInFlight) {
+                stopDiscoveryTransports()
+            }
+        }
     }
 
     @Synchronized
     fun start() {
         if (running) return
         running = true
-
-        runCatching {
-            val wifi = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-            multicastLock = wifi?.createMulticastLock("UtaWaveConnectLock")?.apply {
-                setReferenceCounted(false)
-                acquire()
-            }
-        }
 
         val delegate = object : WaveConnectServerDelegate {
             override suspend fun getLocalState(): ConnectPeerState {
@@ -311,28 +320,8 @@ class WaveConnectManager private constructor(private val appContext: Context) {
         httpServer = server
         _listeningPort.value = localPort
 
-        registerNsdService(localPort)
-        startNsdDiscovery()
-
-        val beacon = WaveConnectLanBeacon(
-            deviceId = deviceId,
-            deviceName = deviceName,
-            platform = "android",
-            httpPortProvider = { _listeningPort.value },
-            scope = scope,
-            onPeerDiscovered = { peer ->
-                peerMap[peer.id] = peer
-                publishPeers()
-            }
-        )
-        beacon.start()
-        lanBeacon = beacon
-
-        adbProbeJob = scope.launch {
-            while (isActive && running) {
-                probeAdbUsbDesktop()
-                delay(6_000L)
-            }
+        if (foregroundDiscoveryActive) {
+            startDiscoveryTransports()
         }
 
         syncLoopJob = scope.launch {
@@ -347,15 +336,55 @@ class WaveConnectManager private constructor(private val appContext: Context) {
     }
 
     @Synchronized
-    fun stop() {
+    private fun startDiscoveryTransports() {
         if (!running) return
-        running = false
-        pairingJob?.cancel()
+        if (multicastLock?.isHeld != true) {
+            runCatching {
+                val wifi = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                multicastLock = wifi?.createMulticastLock("UtaWaveConnectLock")?.apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            }
+        }
+        val port = _listeningPort.value
+        if (port > 0 && registrationListener == null) {
+            registerNsdService(port)
+        }
+        if (discoveryListener == null) {
+            startNsdDiscovery()
+        }
+        if (lanBeacon == null) {
+            val beacon = WaveConnectLanBeacon(
+                deviceId = deviceId,
+                deviceName = deviceName,
+                platform = "android",
+                httpPortProvider = { _listeningPort.value },
+                scope = scope,
+                onPeerDiscovered = { peer ->
+                    peerMap[peer.id] = peer
+                    publishPeers()
+                }
+            )
+            beacon.start()
+            lanBeacon = beacon
+        }
+        if (adbProbeJob?.isActive != true) {
+            adbProbeJob = scope.launch {
+                while (isActive && running && foregroundDiscoveryActive) {
+                    probeAdbUsbDesktop()
+                    delay(25_000L)
+                }
+            }
+        }
+    }
+
+    @Synchronized
+    private fun stopDiscoveryTransports() {
         adbProbeJob?.cancel()
-        syncLoopJob?.cancel()
-        remotePollJob?.cancel()
+        adbProbeJob = null
         lanBeacon?.stop()
-        httpServer?.stop()
+        lanBeacon = null
         val nsd = nsdManager
         registrationListener?.let { runCatching { nsd?.unregisterService(it) } }
         discoveryListener?.let { runCatching { nsd?.stopServiceDiscovery(it) } }
@@ -363,6 +392,17 @@ class WaveConnectManager private constructor(private val appContext: Context) {
         discoveryListener = null
         runCatching { multicastLock?.takeIf { it.isHeld }?.release() }
         multicastLock = null
+    }
+
+    @Synchronized
+    fun stop() {
+        if (!running) return
+        running = false
+        pairingJob?.cancel()
+        syncLoopJob?.cancel()
+        remotePollJob?.cancel()
+        httpServer?.stop()
+        stopDiscoveryTransports()
         peerMap.clear()
         _peers.value = emptyList()
     }

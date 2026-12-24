@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.shape.CircleShape
@@ -491,7 +492,11 @@ fun LibraryScreen(
                         }
                     }
                 } else {
-                    items(activeTracks) { track ->
+                    itemsIndexed(
+                        items = activeTracks,
+                        key = { index, track -> "lib_${track.id}#$index" },
+                        contentType = { _, _ -> "library_track_row" }
+                    ) { _, track ->
                         val checked = track.id in categorySelectedIds
                         TrackRow(
                             track = track,
@@ -708,7 +713,11 @@ fun LibraryScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(vertical = 6.dp)
                 ) {
-                    items(subTabs.indices.toList()) { index ->
+                    items(
+                        items = subTabs.indices.toList(),
+                        key = { "lib_subtab_$it" },
+                        contentType = { "library_subtab" }
+                    ) { index ->
                         val isSelected = selectedSubTab == index
                         Box(
                             modifier = Modifier
@@ -918,7 +927,11 @@ fun LibraryScreen(
                 }
             } else {
                 val chunkedPlaylists = playlists.chunked(2)
-                items(chunkedPlaylists) { rowPlaylists ->
+                itemsIndexed(
+                    items = chunkedPlaylists,
+                    key = { index, row -> "plrow_" + row.joinToString("|") { it.id.toString() } + "_$index" },
+                    contentType = { _, _ -> "library_playlist_row" }
+                ) { _, rowPlaylists ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

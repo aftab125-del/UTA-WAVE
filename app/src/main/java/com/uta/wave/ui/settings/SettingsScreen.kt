@@ -418,7 +418,7 @@ fun SettingsScreen(
                         SettingsGroupItem(
                             icon = Icons.Default.Palette,
                             title = "Display Scaling (DPI)",
-                            subtitle = "Dark Monochrome (Locked) · ${com.uta.wave.ui.theme.ThemePolicy.formatDpiPercentage(settings.densityScaleFactor)}",
+                            subtitle = "Dark OLED Monochrome (Locked) · ${com.uta.wave.ui.theme.ThemePolicy.formatDpiPercentage(settings.densityScaleFactor)}",
                             accentColor = accentColor,
                             onClick = { activeSubSection = "Theme" }
                         )
@@ -1582,7 +1582,7 @@ private fun AppearanceSettingsSection(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Dark Monochrome (Permanent) · ${com.uta.wave.ui.theme.ThemePolicy.formatDpiPercentage(settings.densityScaleFactor)}",
+                        text = "Dark OLED Monochrome (Permanent) · ${com.uta.wave.ui.theme.ThemePolicy.formatDpiPercentage(settings.densityScaleFactor)}",
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                         color = Color.White.copy(alpha = 0.60f)
                     )
@@ -2323,7 +2323,7 @@ private fun AppearanceSettingsSection(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "Play looping motion video canvases from keyless catalogs (Tidal · Apple Music · ArchiveTune · YT MV)",
+                    text = "Play looping motion video canvases (Apple Music · Spotify sp_dc · YouTube MV)",
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                     color = Color.White.copy(alpha = 0.60f)
                 )
@@ -2407,6 +2407,43 @@ private fun AppearanceSettingsSection(
                         }
                     }
                 }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            SettingsItemDivider()
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Include YouTube MV fallback",
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 14.sp
+                        ),
+                        color = Color.White
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Loop a 6s clip of the official music video when no Apple Music or Spotify Canvas exists",
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                        color = Color.White.copy(alpha = 0.60f)
+                    )
+                }
+                Switch(
+                    checked = settings.allowYouTubeMvCanvasFallback,
+                    onCheckedChange = { prefs.updateAllowYouTubeMvCanvasFallback(it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = currentAccent,
+                        uncheckedThumbColor = Color.White.copy(alpha = 0.6f),
+                        uncheckedTrackColor = Color.White.copy(alpha = 0.12f)
+                    )
+                )
             }
         }
     }

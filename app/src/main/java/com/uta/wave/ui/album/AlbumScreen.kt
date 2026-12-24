@@ -118,7 +118,7 @@ fun AlbumScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF0D0D0D))
+            .background(Color.Black)
     ) {
         // Dynamic Ambient Glow from album artwork
         if (albumPage?.artworkUrl != null) {

@@ -94,6 +94,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import coil.compose.AsyncImage
+import com.uta.wave.data.canvas.CanvasArtwork
+import com.uta.wave.data.canvas.CanvasArtworkProvider
 import com.uta.wave.data.innertube.LyricLine
 import com.uta.wave.data.innertube.LyricsResult
 import com.uta.wave.data.innertube.TrackItem
@@ -106,6 +108,7 @@ import com.uta.wave.data.lyrics.LyricsTranslator
 import com.uta.wave.data.preferences.UserPreferences
 import com.uta.wave.player.WavePlayerState
 import com.uta.wave.ui.components.AmbientCanvas
+import com.uta.wave.ui.components.CanvasArtworkPlayer
 import com.uta.wave.ui.theme.TextMuted
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -205,6 +208,27 @@ fun AmbientModeScreen(
     // Lyrics resolution
     val userPrefs = remember { UserPreferences.getInstance(context) }
     val appSettings by userPrefs.settingsFlow.collectAsState()
+    var ambientCanvasVideo by remember(track.id) { mutableStateOf<CanvasArtwork?>(null) }
+    LaunchedEffect(
+        track.id,
+        appSettings.canvasThumbnailAnimation,
+        appSettings.ambientCanvasEnabled,
+        appSettings.allowYouTubeMvCanvasFallback
+    ) {
+        ambientCanvasVideo = if (appSettings.canvasThumbnailAnimation && appSettings.ambientCanvasEnabled) {
+            CanvasArtworkProvider.getCanvas(
+                context = context,
+                mediaId = track.id,
+                title = track.title,
+                artist = track.artist,
+                album = track.album?.takeIf { it.isNotBlank() },
+                durationSeconds = track.durationSeconds,
+                allowYouTubeMvFallback = appSettings.allowYouTubeMvCanvasFallback
+            )
+        } else {
+            null
+        }
+    }
     val lyricsClient = remember { LyricsClient() }
     val localDb = remember { LocalDatabase.getInstance(context) }
     val customEditsVersion by localDb.customEditsVersionFlow.collectAsState()
@@ -219,14 +243,18 @@ fun AmbientModeScreen(
     val isListDragged by lyricsListState.interactionSource.collectIsDraggedAsState()
     var isUserScrolledAway by remember { mutableStateOf(false) }
 
+    val playbackPositionMs by remember(context) {
+        com.uta.wave.player.PlaybackManager.getInstance(context).positionFlow
+    }.collectAsState()
+
     // High-resolution position tracker for 60/120fps alphabet flow
-    var smoothedPositionMs by remember { mutableFloatStateOf(playerState.positionMs.toFloat()) }
+    var smoothedPositionMs by remember { mutableFloatStateOf(playbackPositionMs.toFloat()) }
 
     // Keep smoothed position synchronized with player state
-    LaunchedEffect(playerState.positionMs) {
-        val diff = abs(playerState.positionMs - smoothedPositionMs)
+    LaunchedEffect(playbackPositionMs, playerState.isPlaying) {
+        val diff = abs(playbackPositionMs - smoothedPositionMs)
         if (diff > 400f || !playerState.isPlaying) {
-            smoothedPositionMs = playerState.positionMs.toFloat()
+            smoothedPositionMs = playbackPositionMs.toFloat()
         }
     }
 
@@ -358,7 +386,7 @@ fun AmbientModeScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF0D0D0D))
+            .background(Color.Black)
             .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = {
@@ -450,11 +478,30 @@ fun AmbientModeScreen(
                 )
             }
     ) {
-        // 1. Dynamic Ambient Canvas Glow
+        // 1. Dynamic Ambient Canvas Glow + Live Motion Canvas Backdrop (Echo parity)
         AmbientCanvas(
             artworkUrl = track.artworkUrl,
             isPlaying = playerState.isPlaying
         )
+        val ambientMotionUrl = ambientCanvasVideo?.preferredUrl(preferPortrait = false)
+        if (appSettings.canvasThumbnailAnimation &&
+            appSettings.ambientCanvasEnabled &&
+            !ambientMotionUrl.isNullOrBlank()
+        ) {
+            CanvasArtworkPlayer(
+                primaryUrl = ambientMotionUrl,
+                fallbackUrl = ambientCanvasVideo?.videoUrl,
+                isPlaying = playerState.isPlaying,
+                modifier = Modifier.fillMaxSize(),
+                clipStartMs = ambientCanvasVideo?.clipStartMs,
+                clipEndMs = ambientCanvasVideo?.clipEndMs
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.54f))
+            )
+        }
 
         // 2. Landscape Split Layout: Left Album Art + Right Flow Lyrics
         Row(

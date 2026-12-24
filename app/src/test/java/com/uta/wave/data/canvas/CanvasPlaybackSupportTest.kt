@@ -147,4 +147,70 @@ class CanvasPlaybackSupportTest {
             CanvasPlaybackSupport.resolveLiveCanvasTargetStyle("artwork_box")
         )
     }
+
+    @Test
+    fun canvasPlaybackSupport_coversPortraitUrlsCacheTtlMetadataValidationAndLetterboxCrop() {
+        val appleCanvas = CanvasArtwork(
+            name = "After Hours",
+            artist = "The Weeknd",
+            albumName = "After Hours",
+            animated = "https://mvod.itunes.apple.com/square.m3u8",
+            tallVideoUrl = "https://mvod.itunes.apple.com/tall.m3u8",
+            source = "APPLE_MUSIC"
+        )
+        assertEquals("https://mvod.itunes.apple.com/square.m3u8", appleCanvas.preferredUrl(preferPortrait = false))
+        assertEquals("https://mvod.itunes.apple.com/tall.m3u8", appleCanvas.preferredUrl(preferPortrait = true))
+        assertEquals(CanvasPlaybackSupport.CACHE_TTL_OFFICIAL_MS, CanvasPlaybackSupport.resolveCacheTtlMs("APPLE_MUSIC"))
+        assertEquals(CanvasPlaybackSupport.CACHE_TTL_YOUTUBE_MV_MS, CanvasPlaybackSupport.resolveCacheTtlMs("YOUTUBE_MV"))
+
+        val variants = CanvasPlaybackSupport.buildTitleArtistVariants(
+            rawTitle = "Blinding Lights (Official Video)",
+            rawArtist = "The Weeknd",
+            normalizedTitle = "blinding lights",
+            normalizedArtist = "the weeknd"
+        )
+        assertTrue(variants.contains("blinding lights" to "the weeknd"))
+        assertTrue(variants.contains("Blinding Lights (Official Video)" to "the weeknd"))
+
+        assertTrue(
+            CanvasPlaybackSupport.isCanvasMetadataMatch(
+                requestedTitle = "Blinding Lights",
+                requestedArtist = "The Weeknd",
+                requestedAlbum = "After Hours",
+                artwork = appleCanvas,
+                normTitleFn = { it.lowercase() },
+                normArtistFn = { it.lowercase() }
+            )
+        )
+        assertFalse(
+            CanvasPlaybackSupport.isCanvasMetadataMatch(
+                requestedTitle = "Blinding Lights",
+                requestedArtist = "Other Artist",
+                requestedAlbum = "After Hours",
+                artwork = appleCanvas,
+                normTitleFn = { it.lowercase() },
+                normArtistFn = { it.lowercase() }
+            )
+        )
+
+        // Widescreen 16:9 MV on portrait screen applies 1.32x letterbox crop
+        val mvScale = CanvasPlaybackSupport.computeCenterCropScale(
+            viewWidth = 1080,
+            viewHeight = 2400,
+            videoWidth = 1920,
+            videoHeight = 1080
+        )!!
+        assertTrue(mvScale.first > mvScale.second)
+        assertEquals(CanvasPlaybackSupport.LETTERBOX_CROP_ZOOM, mvScale.second, 0.001f)
+
+        // Square 1:1 canvas keeps 1.0x letterbox zoom multiplier
+        val squareScale = CanvasPlaybackSupport.computeCenterCropScale(
+            viewWidth = 1000,
+            viewHeight = 1000,
+            videoWidth = 1280,
+            videoHeight = 1280
+        )!!
+        assertEquals(1.0f, squareScale.first, 0.001f)
+        assertEquals(1.0f, squareScale.second, 0.001f)
+    }
 }

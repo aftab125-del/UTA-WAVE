@@ -1,32 +1,20 @@
 package com.uta.wave.data.canvas
 
 import android.content.Context
+import com.uta.wave.data.spotify.SpotifySessionManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 
 object CanvasArtworkProvider {
 
-    private const val TIDAL_BASE_URL = "https://api.tidal.com/v1/"
-    private const val TIDAL_TOKEN = "vNVdglQOjFJJGG2U"
-    private const val CACHE_TTL_MS = 1000L * 60 * 60 * 24 // 24 hours
     private const val NEGATIVE_CACHE_TTL_MS = 1000L * 60 * 10 // 10 minutes in-memory only
-    private const val CACHE_SCHEMA_VERSION = 4
-
-    private val client by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(18, TimeUnit.SECONDS)
-            .build()
-    }
+    private const val CACHE_SCHEMA_VERSION = 5
 
     private val memCache = ConcurrentHashMap<String, CacheEntry>()
     private val keyLocks = ConcurrentHashMap<String, Mutex>()
@@ -52,26 +40,28 @@ object CanvasArtworkProvider {
         title: String,
         artist: String,
         album: String? = null,
-        durationSeconds: Int? = null
+        durationSeconds: Int? = null,
+        allowYouTubeMvFallback: Boolean = true
     ): CanvasArtwork? = withContext(Dispatchers.IO) {
         if (title.isBlank()) return@withContext null
 
-        val cacheFileName = CanvasPlaybackSupport.safeCacheFileName(mediaId, title, artist)
-        val lock = keyLocks.getOrPut(cacheFileName) { Mutex() }
+        val baseFileKey = CanvasPlaybackSupport.safeCacheFileName(mediaId, title, artist)
+        val memKey = "$baseFileKey|mv=${if (allowYouTubeMvFallback) 1 else 0}"
+        val lock = keyLocks.getOrPut(baseFileKey) { Mutex() }
 
         lock.withLock {
             val nowMs = System.currentTimeMillis()
 
-            // 1. Memory Cache (positive entries & short-lived verified empty misses)
-            memCache[cacheFileName]?.let { entry ->
+            // 1. Memory Cache
+            memCache[memKey]?.let { entry ->
                 if (entry.expiresAtMs > nowMs) {
                     return@withLock entry.artwork
                 }
-                memCache.remove(cacheFileName)
+                memCache.remove(memKey)
             }
 
-            // 2. Disk Cache (positive entries only, schema & TTL validated)
-            val diskFile = File(context.cacheDir, cacheFileName)
+            // 2. Disk Cache (schema v5, ignores YT MV clip if fallback disabled)
+            val diskFile = File(context.cacheDir, baseFileKey)
             if (diskFile.exists() && diskFile.length() > 0L) {
                 try {
                     val json = JSONObject(diskFile.readText())
@@ -83,6 +73,7 @@ object CanvasArtworkProvider {
                         albumName = json.optString("albumName").takeIf { it.isNotBlank() },
                         videoUrl = json.optString("videoUrl").takeIf { it.isNotBlank() },
                         animated = json.optString("animated").takeIf { it.isNotBlank() },
+                        tallVideoUrl = json.optString("tallVideoUrl").takeIf { it.isNotBlank() },
                         source = json.optString("source").takeIf { it.isNotBlank() },
                         clipStartMs = json.optLong("clipStartMs", -1L).takeIf { it >= 0L },
                         clipEndMs = json.optLong("clipEndMs", -1L).takeIf { it > 0L }
@@ -90,55 +81,112 @@ object CanvasArtworkProvider {
                     if (schemaVersion >= CACHE_SCHEMA_VERSION &&
                         CanvasPlaybackSupport.isCacheEntryValid(artwork, expiresAtMs, nowMs)
                     ) {
-                        memCache[cacheFileName] = CacheEntry(artwork, expiresAtMs)
-                        return@withLock artwork
+                        if (!artwork.isYouTubeSnippet || allowYouTubeMvFallback) {
+                            memCache[memKey] = CacheEntry(artwork, expiresAtMs)
+                            return@withLock artwork
+                        }
+                    } else {
+                        diskFile.delete()
                     }
-                    diskFile.delete()
                 } catch (_: Exception) {
                     runCatching { diskFile.delete() }
                 }
             }
 
-            // 3. Keyless Multi-Source Cascade: Tidal -> Apple Music HLS Motion -> ArchiveTune
-            val tidalOutcome = searchTidalCanvas(title, artist, album)
-            var found = tidalOutcome.artwork
-            var anyNetworkFailure = tidalOutcome.networkFailed
+            // 3. Echo-aligned Multi-Source Cascade (all keyless):
+            //    Apple Music Album -> Spotify sp_dc Canvas -> Apple Music Song -> optional YouTube MV clip
+            val normTitle = normalizeCanvasSongTitle(title)
+            val normArtist = normalizeCanvasArtistName(artist)
+            val variants = CanvasPlaybackSupport.buildTitleArtistVariants(
+                rawTitle = title,
+                rawArtist = artist,
+                normalizedTitle = normTitle,
+                normalizedArtist = normArtist
+            )
+            val storefront = AppleMusicCanvasProvider.defaultStorefront()
+            val cleanAlbum = album?.trim()?.takeIf { it.isNotBlank() }
 
-            if (found == null) {
-                val appleOutcome = AppleMusicCanvasProvider.getBySongArtistResult(
-                    song = title,
-                    artist = artist,
-                    album = album
-                )
-                found = appleOutcome.artwork
-                anyNetworkFailure = anyNetworkFailure || appleOutcome.networkFailed
+            var found: CanvasArtwork? = null
+            var anyNetworkFailure = false
+
+            // 3a. Apple Music Album motion first (when album metadata is available)
+            if (!cleanAlbum.isNullOrBlank()) {
+                val artistCandidates = variants.map { it.second }.filter { it.isNotBlank() }.distinct()
+                for (artistCand in artistCandidates) {
+                    val outcome = AppleMusicCanvasProvider.getByAlbumArtistResult(
+                        album = cleanAlbum,
+                        artist = artistCand,
+                        storefront = storefront
+                    )
+                    anyNetworkFailure = anyNetworkFailure || outcome.networkFailed
+                    val candidate = outcome.artwork
+                    if (candidate != null && !candidate.preferredAnimationUrl.isNullOrBlank() &&
+                        validateMatch(title, artist, cleanAlbum, candidate)
+                    ) {
+                        found = candidate
+                        break
+                    }
+                }
             }
 
+            // 3b. Spotify vertical track Canvas (keyless via connected sp_dc session)
             if (found == null) {
-                val archiveOutcome = ArchiveTuneCanvasProvider.getBySongArtistResult(
-                    song = title,
-                    artist = artist,
-                    album = album,
-                    durationSeconds = durationSeconds
-                )
-                found = archiveOutcome.artwork
-                anyNetworkFailure = anyNetworkFailure || archiveOutcome.networkFailed
+                val spotifyMgr = SpotifySessionManager.getInstance(context)
+                for ((s, a) in variants) {
+                    val spotifyUrl = spotifyMgr.getCanvasForSong(s, a)
+                    if (!spotifyUrl.isNullOrBlank()) {
+                        found = CanvasArtwork(
+                            name = s,
+                            artist = a,
+                            albumName = cleanAlbum,
+                            animated = spotifyUrl,
+                            tallVideoUrl = spotifyUrl,
+                            source = "SPOTIFY"
+                        )
+                        break
+                    }
+                }
             }
 
+            // 3c. Apple Music Song motion lookup across title/artist variants
             if (found == null) {
+                for ((s, a) in variants) {
+                    if (a.isBlank()) continue
+                    val outcome = AppleMusicCanvasProvider.getBySongArtistResult(
+                        song = s,
+                        artist = a,
+                        album = cleanAlbum,
+                        storefront = storefront
+                    )
+                    anyNetworkFailure = anyNetworkFailure || outcome.networkFailed
+                    val candidate = outcome.artwork
+                    if (candidate != null && !candidate.preferredAnimationUrl.isNullOrBlank() &&
+                        validateMatch(title, artist, cleanAlbum, candidate)
+                    ) {
+                        found = candidate
+                        break
+                    }
+                }
+            }
+
+            // 3d. Official YouTube Music Video center snippet fallback (when enabled)
+            if (found == null && allowYouTubeMvFallback) {
                 val youtubeOutcome = YouTubeVideoCanvasProvider.getCanvasForTrack(
                     mediaId = mediaId,
                     title = title,
                     artist = artist,
                     durationSeconds = durationSeconds?.toLong()
                 )
-                found = youtubeOutcome.artwork
                 anyNetworkFailure = anyNetworkFailure || youtubeOutcome.networkFailed
+                val candidate = youtubeOutcome.artwork
+                if (candidate != null && !candidate.preferredAnimationUrl.isNullOrBlank()) {
+                    found = candidate
+                }
             }
 
             if (found != null && !found.preferredAnimationUrl.isNullOrBlank()) {
-                val expiresAtMs = nowMs + CACHE_TTL_MS
-                memCache[cacheFileName] = CacheEntry(found, expiresAtMs)
+                val expiresAtMs = nowMs + CanvasPlaybackSupport.resolveCacheTtlMs(found.source)
+                memCache[memKey] = CacheEntry(found, expiresAtMs)
                 try {
                     val json = JSONObject().apply {
                         put("schemaVersion", CACHE_SCHEMA_VERSION)
@@ -148,6 +196,7 @@ object CanvasArtworkProvider {
                         put("albumName", found.albumName.orEmpty())
                         put("videoUrl", found.videoUrl.orEmpty())
                         put("animated", found.animated.orEmpty())
+                        put("tallVideoUrl", found.tallVideoUrl.orEmpty())
                         put("source", found.source.orEmpty())
                         found.clipStartMs?.let { put("clipStartMs", it) }
                         found.clipEndMs?.let { put("clipEndMs", it) }
@@ -157,8 +206,8 @@ object CanvasArtworkProvider {
                     // ignore disk write errors
                 }
             } else if (!anyNetworkFailure) {
-                // Cache confirmed empty lookup briefly in memory only; never poison disk cache.
-                memCache[cacheFileName] = CacheEntry(null, nowMs + NEGATIVE_CACHE_TTL_MS)
+                // Brief memory-only miss cache; never poison disk cache.
+                memCache[memKey] = CacheEntry(null, nowMs + NEGATIVE_CACHE_TTL_MS)
             }
 
             found
@@ -170,86 +219,27 @@ object CanvasArtworkProvider {
         artist: String
     ): CanvasArtwork? = withContext(Dispatchers.IO) {
         if (artist.isBlank()) return@withContext null
-        AppleMusicCanvasProvider.getByAlbumArtist(albumOrTopSong, artist)
-            ?: if (albumOrTopSong.isNotBlank()) {
-                ArchiveTuneCanvasProvider.getBySongArtistResult(albumOrTopSong, artist).artwork
+        val cleanArtist = normalizeCanvasArtistName(artist).ifBlank { artist.trim() }
+        val cleanTerm = normalizeCanvasSongTitle(albumOrTopSong).ifBlank { albumOrTopSong.trim() }
+        AppleMusicCanvasProvider.getByAlbumArtist(cleanTerm, cleanArtist)
+            ?: if (cleanTerm.isNotBlank()) {
+                AppleMusicCanvasProvider.getBySongArtistResult(cleanTerm, cleanArtist).artwork
             } else null
     }
 
-    private fun searchTidalCanvas(
-        song: String,
-        artist: String,
-        album: String?
-    ): CanvasProviderOutcome {
-        val normSong = normalizeCanvasSongTitle(song)
-        val normArtist = normalizeCanvasArtistName(artist)
-
-        val query = if (!album.isNullOrBlank()) "$album $artist $song" else "$artist $song"
-        val encodedQuery = java.net.URLEncoder.encode(query, "UTF-8")
-        val url = "${TIDAL_BASE_URL}search?query=$encodedQuery&limit=10&types=TRACKS&countryCode=US"
-
-        val request = Request.Builder()
-            .url(url)
-            .addHeader("X-Tidal-Token", TIDAL_TOKEN)
-            .build()
-
-        return try {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    return CanvasProviderOutcome(networkFailed = true)
-                }
-                val bodyStr = response.body?.string() ?: return CanvasProviderOutcome(networkFailed = true)
-                val root = JSONObject(bodyStr)
-                val tracks = root.optJSONObject("tracks") ?: return CanvasProviderOutcome()
-                val items = tracks.optJSONArray("items") ?: return CanvasProviderOutcome()
-
-                for (i in 0 until items.length()) {
-                    val item = items.optJSONObject(i) ?: continue
-                    val title = item.optString("title", "")
-
-                    val normResultTitle = normalizeCanvasSongTitle(title)
-                    val titleMatches = normResultTitle.contains(normSong) || normSong.contains(normResultTitle)
-
-                    val artistsArray = item.optJSONArray("artists")
-                    var primaryArtist = item.optJSONObject("artist")?.optString("name", "") ?: ""
-                    if (primaryArtist.isBlank() && artistsArray != null && artistsArray.length() > 0) {
-                        primaryArtist = artistsArray.optJSONObject(0)?.optString("name", "") ?: ""
-                    }
-                    val normResultArtist = normalizeCanvasArtistName(primaryArtist)
-                    val artistMatches = normArtist.isBlank() ||
-                        normResultArtist.contains(normArtist) ||
-                        normArtist.contains(normResultArtist)
-
-                    val albumObj = item.optJSONObject("album")
-                    val videoCover = albumObj?.optString("videoCover", "")?.takeIf { it.isNotBlank() }
-                        ?: item.optString("videoCover", "").takeIf { it.isNotBlank() }
-
-                    if (!videoCover.isNullOrBlank() && (titleMatches || artistMatches)) {
-                        val videoUrl = formatTidalVideoUrl(videoCover)
-                        if (videoUrl != null) {
-                            return CanvasProviderOutcome(
-                                artwork = CanvasArtwork(
-                                    name = title,
-                                    artist = primaryArtist,
-                                    albumName = albumObj?.optString("title"),
-                                    videoUrl = videoUrl,
-                                    animated = videoUrl,
-                                    source = "TIDAL"
-                                )
-                            )
-                        }
-                    }
-                }
-                CanvasProviderOutcome()
-            }
-        } catch (_: Exception) {
-            CanvasProviderOutcome(networkFailed = true)
-        }
-    }
-
-    private fun formatTidalVideoUrl(id: String): String? {
-        val parts = id.split("-")
-        if (parts.size != 5) return null
-        return "https://resources.tidal.com/videos/${parts[0]}/${parts[1]}/${parts[2]}/${parts[3]}/${parts[4]}/1280x1280.mp4"
+    private fun validateMatch(
+        requestedTitle: String,
+        requestedArtist: String,
+        requestedAlbum: String?,
+        artwork: CanvasArtwork
+    ): Boolean {
+        return CanvasPlaybackSupport.isCanvasMetadataMatch(
+            requestedTitle = requestedTitle,
+            requestedArtist = requestedArtist,
+            requestedAlbum = requestedAlbum,
+            artwork = artwork,
+            normTitleFn = ::normalizeCanvasSongTitle,
+            normArtistFn = ::normalizeCanvasArtistName
+        )
     }
 }

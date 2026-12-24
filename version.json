@@ -1,8 +1,8 @@
 {
-  "versionCode": 15,
-  "versionName": "1.2.1",
-  "title": "UTA-wave 1.2.1 — Background Playback, Monochrome Lock & Playlist Integrity",
-  "changelog": "\u2022 Player Mode Pill: Removed floating Automix blend banner and added frosted Static | Live Canvas mode switcher below player header\n\u2022 Screen-Off Playback Fix: Hardened WaveMediaService wakelocks, foreground notification retention, media button wakeups, extended buffer & offline cache, and battery optimization banner\n\u2022 Permanent Dark Monochrome: Locked UI theme, splash wave, widgets, shortcuts and player chrome to Dark Monochromatic while preserving Display Scaling (DPI)\n\u2022 Playlist Integrity: Fixed playlist sync and cold-launch persistence so synthetic mixes or search fallbacks never inject random songs into user playlists",
+  "versionCode": 16,
+  "versionName": "1.2.2",
+  "title": "UTA-wave 1.2.2 — Live Canvas, OLED Monochrome & Battery/Animation Boost",
+  "changelog": "\u2022 Live Motion Canvas & Player Pill: Integrated Apple Music / Echo Live Canvas engine with unified frosted top pill (Static | Live Canvas | Crossfade ON/OFF slider)\n\u2022 Home Liquid Bar & Dark OLED Monochrome: Added Home floating liquid bar (Profile, Time Listened, Settings) and upgraded theme to true OLED #000000 + monochromatic contrast\n\u2022 Battery Optimization: Lifecycle-gated Wave Connect radio/locks, Wi-Fi lock release for offline/cached tracks, screen-off widget pause, Power Save 60Hz cap, and 10Hz-to-250ms/1s adaptive progress tracking\n\u2022 Silky Animations & Transitions: Gated idle GPU animations, downsampled player blur, singleton image palette loader, keyed lazy lists, spring modal sheets, and smooth tab transitions",
   "downloadUrl": "https://raw.githubusercontent.com/aftab125-del/UTA-WAVE/main/app-latest.apk",
   "mandatory": false
 }

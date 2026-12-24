@@ -382,7 +382,8 @@ fun MusicFlowScreen(
 
                             Spacer(Modifier.height(10.dp))
 
-                            val posMs = if (isCurrent) playerState.positionMs else 0L
+                            val livePosMs by playbackManager.positionFlow.collectAsState()
+                            val posMs = if (isCurrent) livePosMs else 0L
                             val durMs = if (isCurrent && playerState.durationMs > 0L) {
                                 playerState.durationMs
                             } else {

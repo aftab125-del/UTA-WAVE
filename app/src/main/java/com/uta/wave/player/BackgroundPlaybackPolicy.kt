@@ -62,4 +62,37 @@ internal object BackgroundPlaybackPolicy {
         hasCurrentTrack: Boolean,
         queueNotEmpty: Boolean
     ): Boolean = hasCurrentTrack || queueNotEmpty
+
+    const val PROGRESS_TICK_FOREGROUND_MS = 250L
+    const val PROGRESS_TICK_BACKGROUND_MS = 1000L
+    const val PROGRESS_TICK_TRANSITION_MS = 150L
+    const val PROGRESS_TRANSITION_WINDOW_MS = 3_000L
+    const val STATE_POSITION_SYNC_INTERVAL_MS = 5_000L
+
+    fun resolveProgressTickDelayMs(
+        isPlaying: Boolean,
+        isUiForeground: Boolean,
+        isScreenInteractive: Boolean,
+        isCrossfadeTransitionImminent: Boolean = false,
+        isSleepFadeActive: Boolean = false
+    ): Long {
+        if (isCrossfadeTransitionImminent || isSleepFadeActive) {
+            return PROGRESS_TICK_TRANSITION_MS
+        }
+        return if (isPlaying && isUiForeground && isScreenInteractive) {
+            PROGRESS_TICK_FOREGROUND_MS
+        } else {
+            PROGRESS_TICK_BACKGROUND_MS
+        }
+    }
+
+    fun shouldAcquireWifiLock(
+        isPlaying: Boolean,
+        isResolving: Boolean,
+        isBuffering: Boolean,
+        isLocalOrCached: Boolean
+    ): Boolean {
+        if (isLocalOrCached) return false
+        return isPlaying || isResolving || isBuffering
+    }
 }

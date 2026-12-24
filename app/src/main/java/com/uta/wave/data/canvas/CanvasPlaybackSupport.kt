@@ -23,6 +23,119 @@ object CanvasPlaybackSupport {
     const val STYLE_ARTWORK_BOX = "ARTWORK_BOX"
     const val STYLE_FULL_BLEED = "FULL_BLEED"
 
+    const val CACHE_TTL_OFFICIAL_MS = 24L * 60L * 60L * 1000L
+    const val CACHE_TTL_YOUTUBE_MV_MS = 2L * 60L * 60L * 1000L
+    const val LETTERBOX_RATIO_THRESHOLD = 1.2f
+    const val LETTERBOX_CROP_ZOOM = 1.32f
+
+    fun resolveCacheTtlMs(source: String?): Long {
+        return if (source == "YOUTUBE_MV") CACHE_TTL_YOUTUBE_MV_MS else CACHE_TTL_OFFICIAL_MS
+    }
+
+    fun buildTitleArtistVariants(
+        rawTitle: String,
+        rawArtist: String,
+        normalizedTitle: String,
+        normalizedArtist: String
+    ): List<Pair<String, String>> {
+        val rawT = rawTitle.trim()
+        val rawA = rawArtist.trim()
+        val normT = normalizedTitle.trim().ifBlank { rawT }
+        val normA = normalizedArtist.trim().ifBlank { rawA }
+        return linkedSetOf(
+            normT to normA,
+            rawT to normA,
+            normT to rawA,
+            rawT to rawA
+        ).filter { (t, _) -> t.isNotBlank() }
+    }
+
+    fun isCanvasMetadataMatch(
+        requestedTitle: String,
+        requestedArtist: String,
+        requestedAlbum: String?,
+        artwork: CanvasArtwork,
+        normTitleFn: (String) -> String,
+        normArtistFn: (String) -> String
+    ): Boolean {
+        if (artwork.isYouTubeSnippet) return true
+
+        val resultArtist = artwork.artist?.trim()
+        if (!resultArtist.isNullOrBlank() && requestedArtist.isNotBlank()) {
+            val normResArtist = normArtistFn(resultArtist)
+            val normReqArtist = normArtistFn(requestedArtist)
+            val artistOk = resultArtist.contains(requestedArtist, ignoreCase = true) ||
+                requestedArtist.contains(resultArtist, ignoreCase = true) ||
+                (normResArtist.isNotBlank() && normReqArtist.isNotBlank() &&
+                    (normResArtist.contains(normReqArtist, ignoreCase = true) ||
+                        normReqArtist.contains(normResArtist, ignoreCase = true)))
+            if (!artistOk) return false
+        }
+
+        val reqAlbum = requestedAlbum?.trim().orEmpty()
+        val canvasAlbum = artwork.albumName?.trim()
+        val canvasSong = artwork.name?.trim()
+
+        if (!canvasAlbum.isNullOrBlank() && reqAlbum.isNotBlank()) {
+            val normCAlbum = normTitleFn(canvasAlbum)
+            val normRAlbum = normTitleFn(reqAlbum)
+            if (canvasAlbum.contains(reqAlbum, ignoreCase = true) ||
+                reqAlbum.contains(canvasAlbum, ignoreCase = true) ||
+                (normCAlbum.isNotBlank() && normRAlbum.isNotBlank() &&
+                    (normCAlbum.contains(normRAlbum, ignoreCase = true) ||
+                        normRAlbum.contains(normCAlbum, ignoreCase = true)))
+            ) {
+                return true
+            }
+        }
+
+        if (!canvasSong.isNullOrBlank() && requestedTitle.isNotBlank()) {
+            val normCSong = normTitleFn(canvasSong)
+            val normRTitle = normTitleFn(requestedTitle)
+            val normRAlbum = if (reqAlbum.isNotBlank()) normTitleFn(reqAlbum) else ""
+            val titleMatch = canvasSong.contains(requestedTitle, ignoreCase = true) ||
+                requestedTitle.contains(canvasSong, ignoreCase = true) ||
+                (normCSong.isNotBlank() && normRTitle.isNotBlank() &&
+                    (normCSong.contains(normRTitle, ignoreCase = true) ||
+                        normRTitle.contains(normCSong, ignoreCase = true)))
+            val albumTitleCrossMatch = reqAlbum.isNotBlank() && (
+                canvasSong.contains(reqAlbum, ignoreCase = true) ||
+                    reqAlbum.contains(canvasSong, ignoreCase = true) ||
+                    (normCSong.isNotBlank() && normRAlbum.isNotBlank() &&
+                        (normCSong.contains(normRAlbum, ignoreCase = true) ||
+                            normRAlbum.contains(normCSong, ignoreCase = true)))
+                )
+            return titleMatch || albumTitleCrossMatch
+        }
+
+        return true
+    }
+
+    fun computeCenterCropScale(
+        viewWidth: Int,
+        viewHeight: Int,
+        videoWidth: Int,
+        videoHeight: Int
+    ): Pair<Float, Float>? {
+        if (viewWidth <= 0 || viewHeight <= 0 || videoWidth <= 0 || videoHeight <= 0) return null
+        val viewRatio = viewWidth.toFloat() / viewHeight.toFloat()
+        val videoRatio = videoWidth.toFloat() / videoHeight.toFloat()
+
+        var scaleX = 1f
+        var scaleY = 1f
+        if (viewRatio > videoRatio) {
+            scaleY = viewRatio / videoRatio
+        } else {
+            scaleX = videoRatio / viewRatio
+        }
+
+        // Crop 2.35:1 / 2.39:1 letterbox bars baked inside 16:9 music videos
+        val letterboxCrop = if (videoRatio > LETTERBOX_RATIO_THRESHOLD) LETTERBOX_CROP_ZOOM else 1f
+        scaleX *= letterboxCrop
+        scaleY *= letterboxCrop
+        return scaleX to scaleY
+    }
+
     fun normalizeLiveCanvasStyle(raw: String): String {
         return when (raw.trim().uppercase(Locale.ROOT)) {
             STYLE_OFF -> STYLE_OFF

@@ -50,7 +50,8 @@ object SpotifyHashProvider {
         "libraryV3" to "973e511ca44261fda7eebac8b653155e7caee3675abb4fb110cc1b8c78b091c3",
         "fetchPlaylist" to "346811f856fb0b7e4f6c59f8ebea78dd081c6e2fb01b77c954b26259d5fc6763",
         "fetchLibraryTracks" to "087278b20b743578a6262c2b0b4bcd20d879c503cc359a2285baf083ef944240",
-        "searchDesktop" to "4801118d4a100f756e833d33984436a3899cff359c532f8fd3aaf174b60b3b49"
+        "searchDesktop" to "4801118d4a100f756e833d33984436a3899cff359c532f8fd3aaf174b60b3b49",
+        "canvas" to "575138ab27cd5c1b3e54da54d0a7cc8d85485402de26340c2145f0f6bb5e7a9f"
     )
     private val hashes = ConcurrentHashMap<String, String>(defaults)
 
@@ -246,6 +247,35 @@ object SpotifyTotpHelper {
             uri = uri.takeIf { it.isNotBlank() }
         )
     }
+
+    fun parseSearchTracks(json: JSONObject): List<SpotifyTrackEntry> {
+        val items = json.optJSONObject("data")
+            ?.optJSONObject("searchV2")
+            ?.optJSONObject("tracksV2")
+            ?.optJSONArray("items")
+            ?: return emptyList()
+        val list = mutableListOf<SpotifyTrackEntry>()
+        for (i in 0 until items.length()) {
+            val wrapper = items.optJSONObject(i)?.optJSONObject("item") ?: continue
+            val wrapperType = wrapper.optString("__typename", "")
+            if (wrapperType.isNotBlank() && wrapperType != "TrackResponseWrapper") continue
+            val trackData = wrapper.optJSONObject("data") ?: continue
+            val dataType = trackData.optString("__typename", "")
+            if (dataType.isNotBlank() && dataType != "Track") continue
+            val wrapperUri = wrapper.optString("_uri", "").ifBlank { wrapper.optString("uri", "") }
+            parseTrackData(trackData, wrapperUri)?.let(list::add)
+        }
+        return list
+    }
+
+    fun parseCanvasUrl(json: JSONObject): String? {
+        return json.optJSONObject("data")
+            ?.optJSONObject("trackUnion")
+            ?.optJSONObject("canvas")
+            ?.optString("url", "")
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+    }
 }
 
 object SpotifyMatchScorer {
@@ -303,6 +333,19 @@ object SpotifyMatchScorer {
             }
         }
         return titleSim * 0.45 + artistSim * 0.35 + durationScore * 0.20
+    }
+
+    fun scoreTitleArtist(
+        requestedTitle: String,
+        requestedArtist: String,
+        entry: SpotifyTrackEntry
+    ): Double {
+        val titleSim = diceSimilarity(requestedTitle, entry.title)
+        if (titleSim < 0.40) return 0.0
+        val cleanArtist = requestedArtist.trim()
+        if (cleanArtist.isBlank()) return titleSim
+        val artistSim = diceSimilarity(cleanArtist, entry.artists.joinToString(" "))
+        return titleSim * 0.60 + artistSim * 0.40
     }
 }
 

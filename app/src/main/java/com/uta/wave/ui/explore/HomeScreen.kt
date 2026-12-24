@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -30,26 +31,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Verified
-import androidx.compose.material.icons.outlined.AccountCircle
-import androidx.compose.material.icons.outlined.Cast
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -108,17 +100,12 @@ fun HomeScreen(
     recentHistory: List<TrackItem>,
     onPlayTrack: (TrackItem, List<TrackItem>) -> Unit,
     onToggleFavorite: (TrackItem) -> Unit,
-    onNavigateToCharts: () -> Unit = {},
-    onOpenMusicFlow: () -> Unit = {},
     onOpenPodcasts: () -> Unit = {},
     onNavigateToSearch: () -> Unit = {},
     onNavigateToLibrary: () -> Unit = {},
     onOpenDiagnostics: () -> Unit = {},
     onOpenArtist: (String) -> Unit = {},
     onOpenAlbum: (String) -> Unit = {},
-    onOpenAccount: () -> Unit = {},
-    onOpenListeningSummary: () -> Unit = {},
-    onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -130,8 +117,6 @@ fun HomeScreen(
     val hiddenTrackIds by localDatabase.hiddenTrackIdsFlow.collectAsState(initial = emptySet())
     val pinnedSpeedDial by localDatabase.speedDialFlow.collectAsState(initial = emptyList())
     val isOnline by NetworkMonitor.observeNetwork(context).collectAsState(initial = NetworkMonitor.isOnline(context))
-    val accountManager = remember { com.uta.wave.data.account.AccountManager.getInstance(context) }
-    val userProfile by accountManager.profileFlow.collectAsState()
     val userPrefs = remember { com.uta.wave.data.preferences.UserPreferences.getInstance(context) }
     val userSettings by userPrefs.settingsFlow.collectAsState()
     val scope = rememberCoroutineScope()
@@ -258,151 +243,8 @@ fun HomeScreen(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 10.dp, bottom = 140.dp)
+            contentPadding = PaddingValues(top = 74.dp, bottom = 140.dp)
         ) {
-        // -------------------------------------------------------------
-        // 1. TOP BAR: "UTA-wave" + Utility Actions (History, Stats, Cast, Avatar)
-        // -------------------------------------------------------------
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val customIconFile = remember(userSettings.customIconPath) {
-                        userSettings.customIconPath?.let { java.io.File(it) }?.takeIf { it.exists() }
-                    }
-                    if (userSettings.useCustomIconInApp && customIconFile != null) {
-                        AsyncImage(
-                            model = customIconFile,
-                            contentDescription = "Custom Icon",
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                        )
-                    }
-                    Column(
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            text = if (userSettings.useCustomIconInApp && userSettings.customIconLabel.isNotBlank()) {
-                                userSettings.customIconLabel
-                            } else {
-                                "UTA-wave"
-                            },
-                            style = MaterialTheme.typography.headlineMedium.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 23.sp,
-                                letterSpacing = (-0.5).sp
-                            ),
-                            color = TextPrimary
-                        )
-                        Text(
-                            text = "by Aftab Kathat",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 11.sp,
-                                letterSpacing = 0.4.sp
-                            ),
-                            color = TextSecondary.copy(alpha = 0.85f)
-                        )
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    IconButton(
-                        onClick = onOpenMusicFlow,
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.GraphicEq,
-                            contentDescription = "Music Flow",
-                            tint = ElectricViolet,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = onNavigateToCharts,
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.TrendingUp,
-                            contentDescription = "Regional Charts",
-                            tint = ElectricViolet,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = onOpenListeningSummary,
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.History,
-                            contentDescription = "Listening Summary & History",
-                            tint = TextSecondary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            Toast.makeText(context, "Listen Together room ready", Toast.LENGTH_SHORT).show()
-                        },
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Cast,
-                            contentDescription = "Cast & Listen Together",
-                            tint = TextSecondary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = onOpenSettings,
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Settings,
-                            contentDescription = "Settings",
-                            tint = TextPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    if (!userProfile.avatarUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = userProfile.avatarUrl,
-                            contentDescription = "Profile",
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .border(1.5.dp, ElectricViolet.copy(alpha = 0.8f), CircleShape)
-                                .clickable(onClick = onOpenAccount)
-                        )
-                    } else {
-                        IconButton(
-                            onClick = onOpenAccount,
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.AccountCircle,
-                                contentDescription = "Profile",
-                                tint = ElectricViolet,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
         item {
             val batteryPrefs = remember { context.getSharedPreferences("uta_wave_preferences", android.content.Context.MODE_PRIVATE) }
             var batteryDismissed by remember { mutableStateOf(batteryPrefs.getBoolean("dismiss_battery_opt_banner", false)) }
@@ -413,7 +255,7 @@ fun HomeScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 6.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF181818))
+                        .background(SurfaceElevated)
                         .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
                         .clickable {
                             BatteryOptimizationHelper.requestIgnoreBatteryOptimization(context)
@@ -586,7 +428,11 @@ fun HomeScreen(
                     }
                 }
 
-                items(downloadedTracks.take(15)) { track ->
+                itemsIndexed(
+                    items = downloadedTracks.take(15),
+                    key = { index, track -> "dl_${track.id}#$index" },
+                    contentType = { _, _ -> "downloaded_track" }
+                ) { _, track ->
                     val isCurrent = track.id == currentTrackId
                     Row(
                         modifier = Modifier
@@ -599,8 +445,15 @@ fun HomeScreen(
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val rowContext = androidx.compose.ui.platform.LocalContext.current
                         AsyncImage(
-                            model = track.artworkUrl,
+                            model = remember(track.artworkUrl) {
+                                coil.request.ImageRequest.Builder(rowContext)
+                                    .data(track.artworkUrl)
+                                    .size(160, 160)
+                                    .crossfade(120)
+                                    .build()
+                            },
                             contentDescription = track.title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
@@ -659,7 +512,11 @@ fun HomeScreen(
                     )
                 }
 
-                items(playlists) { playlist ->
+                items(
+                    items = playlists,
+                    key = { "pl_${it.id}" },
+                    contentType = { "home_playlist" }
+                ) { playlist ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -757,7 +614,11 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(vertical = 6.dp)
             ) {
-                items(moods) { mood ->
+                items(
+                    items = moods,
+                    key = { "mood_$it" },
+                    contentType = { "mood_chip" }
+                ) { mood ->
                     val isMoodActive = selectedMood == mood
                     Box(
                         modifier = Modifier
@@ -1337,7 +1198,7 @@ fun HomeScreen(
                                     .clip(RoundedCornerShape(20.dp))
                                     .background(
                                         Brush.linearGradient(
-                                            listOf(Color(0xFF242424), Color(0xFF121212))
+                                            listOf(Color(0xFF161616), Color(0xFF060606))
                                         )
                                     )
                                     .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
@@ -1478,7 +1339,11 @@ fun HomeScreen(
                             contentPadding = PaddingValues(horizontal = 20.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            items(forgottenList) { track ->
+                            itemsIndexed(
+                                items = forgottenList,
+                                key = { index, track -> "fgt_${track.id}#$index" },
+                                contentType = { _, _ -> "home_track_card" }
+                            ) { _, track ->
                                 Column(
                                     modifier = Modifier
                                         .width(135.dp)
@@ -1491,8 +1356,15 @@ fun HomeScreen(
                                             .background(SurfaceDark)
                                             .border(1.dp, CardBorder.copy(alpha = 0.8f), RoundedCornerShape(16.dp))
                                     ) {
+                                        val cardContext = androidx.compose.ui.platform.LocalContext.current
                                         AsyncImage(
-                                            model = track.artworkUrl,
+                                            model = remember(track.artworkUrl) {
+                                                coil.request.ImageRequest.Builder(cardContext)
+                                                    .data(track.artworkUrl)
+                                                    .size(300, 300)
+                                                    .crossfade(120)
+                                                    .build()
+                                            },
                                             contentDescription = track.title,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.matchParentSize()
@@ -1572,7 +1444,11 @@ fun HomeScreen(
                         contentPadding = PaddingValues(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(artist1Tracks) { track ->
+                        itemsIndexed(
+                            items = artist1Tracks,
+                            key = { index, track -> "a1_${track.id}#$index" },
+                            contentType = { _, _ -> "home_track_card" }
+                        ) { _, track ->
                             Column(
                                 modifier = Modifier
                                     .width(135.dp)
@@ -1585,8 +1461,15 @@ fun HomeScreen(
                                         .background(SurfaceDark)
                                         .border(1.dp, CardBorder.copy(alpha = 0.8f), RoundedCornerShape(16.dp))
                                 ) {
+                                    val cardContext = androidx.compose.ui.platform.LocalContext.current
                                     AsyncImage(
-                                        model = track.artworkUrl,
+                                        model = remember(track.artworkUrl) {
+                                            coil.request.ImageRequest.Builder(cardContext)
+                                                .data(track.artworkUrl)
+                                                .size(300, 300)
+                                                .crossfade(120)
+                                                .build()
+                                        },
                                         contentDescription = track.title,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.matchParentSize()
@@ -1665,7 +1548,11 @@ fun HomeScreen(
                         contentPadding = PaddingValues(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(artist2Tracks) { track ->
+                        itemsIndexed(
+                            items = artist2Tracks,
+                            key = { index, track -> "a2_${track.id}#$index" },
+                            contentType = { _, _ -> "home_track_card" }
+                        ) { _, track ->
                             Column(
                                 modifier = Modifier
                                     .width(135.dp)
@@ -1678,8 +1565,15 @@ fun HomeScreen(
                                         .background(SurfaceDark)
                                         .border(1.dp, CardBorder.copy(alpha = 0.8f), RoundedCornerShape(16.dp))
                                 ) {
+                                    val cardContext = androidx.compose.ui.platform.LocalContext.current
                                     AsyncImage(
-                                        model = track.artworkUrl,
+                                        model = remember(track.artworkUrl) {
+                                            coil.request.ImageRequest.Builder(cardContext)
+                                                .data(track.artworkUrl)
+                                                .size(300, 300)
+                                                .crossfade(120)
+                                                .build()
+                                        },
                                         contentDescription = track.title,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.matchParentSize()

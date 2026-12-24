@@ -17,14 +17,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 data class AppSettings(
-    // Appearance & Themes (Locked Permanently to Dark Monochrome)
-    val themeMode: String = "MONOCHROME",          // Fixed dark monochromatic palette
+    // Appearance & Themes (Locked Permanently to Dark OLED Monochrome)
+    val themeMode: String = "MONOCHROME",          // Fixed dark OLED monochromatic palette
     val darkMode: String = "ON",                   // Locked dark mode
-    val pureBlack: Boolean = false,
-    val pureBlackMiniPlayer: Boolean = false,
+    val pureBlack: Boolean = true,
+    val pureBlackMiniPlayer: Boolean = true,
     val isDynamicPalette: Boolean = false,         // Dynamic palette disabled
-    val isMonochrome: Boolean = true,              // Permanent dark monochrome
-    val accentColorHex: String = "#EAEAEA",        // Locked neutral monochrome accent
+    val isMonochrome: Boolean = true,              // Permanent dark OLED monochrome
+    val accentColorHex: String = "#F2F2F2",        // Locked neutral OLED monochrome accent
     val fontScale: Float = 1.0f,                   // 0.9f, 1.0f, 1.15f
     val densityScaleFactor: Float = 1.0f,          // 0.75f .. 1.35f display DPI scaler
     val useLiveMeshBackground: Boolean = false,    // Animated atmospheric live-mesh background
@@ -45,7 +45,8 @@ data class AppSettings(
     val enableSwipeToChangeSong: Boolean = true,   // Swipe left/right on artwork or miniplayer to change song
     val rotatingThumbnail: Boolean = false,        // Rotating turntable vinyl animation on player artwork
     val canvasThumbnailAnimation: Boolean = true,  // Animated looping video canvases for songs
-    val liveCanvasStyle: String = "ARTWORK_BOX",   // OFF, ARTWORK_BOX, FULL_BLEED
+    val liveCanvasStyle: String = "FULL_BLEED",    // OFF, ARTWORK_BOX, FULL_BLEED
+    val allowYouTubeMvCanvasFallback: Boolean = true, // Use official MV center clip if no Apple/Spotify Canvas exists
     val lyricsAnimation: String = "ALPHABET_V2",   // ALPHABET_V2 (Smooth Letter flow), WORD_BY_WORD
     val lyricsPosition: String = "LEFT",           // LEFT, CENTER, RIGHT
     val lyricsAnimationStyle: String = "ECHOMUSIC_1", // NONE, FADE, GLOW, SLIDE, KARAOKE, APPLE, APPLE_V2, ECHOMUSIC_1, LYRICS_V2, METRO_LYRICS
@@ -275,11 +276,11 @@ class UserPreferences private constructor(context: Context) {
         return AppSettings(
             themeMode = "MONOCHROME",
             darkMode = "ON",
-            pureBlack = false,
-            pureBlackMiniPlayer = false,
+            pureBlack = true,
+            pureBlackMiniPlayer = true,
             isDynamicPalette = false,
             isMonochrome = true,
-            accentColorHex = "#EAEAEA",
+            accentColorHex = "#F2F2F2",
             fontScale = prefs.getFloat("font_scale", 1.0f),
             densityScaleFactor = prefs.getFloat("density_scale_factor", 1.0f),
             useLiveMeshBackground = prefs.getBoolean("use_live_mesh_background", false),
@@ -304,6 +305,7 @@ class UserPreferences private constructor(context: Context) {
                 prefs.getString("live_canvas_style", CanvasPlaybackSupport.STYLE_FULL_BLEED)
                     ?: CanvasPlaybackSupport.STYLE_FULL_BLEED
             ),
+            allowYouTubeMvCanvasFallback = prefs.getBoolean("allow_youtube_mv_canvas_fallback", true),
             lyricsAnimation = prefs.getString("lyrics_animation", "ALPHABET_V2") ?: "ALPHABET_V2",
             lyricsPosition = prefs.getString("lyrics_position", "LEFT") ?: "LEFT",
             lyricsAnimationStyle = prefs.getString("lyrics_animation_style", "ECHOMUSIC_1") ?: "ECHOMUSIC_1",
@@ -490,21 +492,21 @@ class UserPreferences private constructor(context: Context) {
         prefs.edit()
             .putString("theme_mode", "MONOCHROME")
             .putString("dark_mode", "ON")
-            .putBoolean("pure_black", false)
-            .putBoolean("pure_black_mini_player", false)
+            .putBoolean("pure_black", true)
+            .putBoolean("pure_black_mini_player", true)
             .putBoolean("is_dynamic_palette", false)
             .putBoolean("is_monochrome", true)
-            .putString("accent_color_hex", "#EAEAEA")
+            .putString("accent_color_hex", "#F2F2F2")
             .apply()
         _settingsFlow.update {
             it.copy(
                 themeMode = "MONOCHROME",
                 darkMode = "ON",
-                pureBlack = false,
-                pureBlackMiniPlayer = false,
+                pureBlack = true,
+                pureBlackMiniPlayer = true,
                 isDynamicPalette = false,
                 isMonochrome = true,
-                accentColorHex = "#EAEAEA"
+                accentColorHex = "#F2F2F2"
             )
         }
     }
@@ -698,6 +700,11 @@ class UserPreferences private constructor(context: Context) {
                 }
             }
         }
+    }
+
+    fun updateAllowYouTubeMvCanvasFallback(enabled: Boolean) {
+        prefs.edit().putBoolean("allow_youtube_mv_canvas_fallback", enabled).apply()
+        _settingsFlow.update { it.copy(allowYouTubeMvCanvasFallback = enabled) }
     }
 
     fun updateLyricsAnimation(style: String) {

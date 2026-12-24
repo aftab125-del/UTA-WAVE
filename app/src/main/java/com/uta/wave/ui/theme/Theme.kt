@@ -15,17 +15,17 @@ import com.uta.wave.ui.components.GlassBackgroundBrush
 import com.uta.wave.ui.components.GlassBorderBrush
 import com.uta.wave.ui.recognizer.BlushRose
 
-// Permanent dark monochromatic theme tokens (non-changeable across all screens)
-val PermanentMonoBackground = Color(0xFF0D0D0D)
-val PermanentMonoSurface = Color(0xFF151515)
-val PermanentMonoSurfaceElevated = Color(0xFF1F1F1F)
-val PermanentMonoSurfaceHigh = Color(0xFF2A2A2A)
-val PermanentMonoBorder = Color(0xFF323232)
-val PermanentMonoBorderSubtle = Color(0xFF242424)
-val PermanentMonoPrimary = Color(0xFFEAEAEA)
+// Permanent dark OLED monochromatic theme tokens (non-changeable across all screens)
+val PermanentMonoBackground = Color(0xFF000000)
+val PermanentMonoSurface = Color(0xFF060606)
+val PermanentMonoSurfaceElevated = Color(0xFF0E0E0E)
+val PermanentMonoSurfaceHigh = Color(0xFF171717)
+val PermanentMonoBorder = Color(0xFF262626)
+val PermanentMonoBorderSubtle = Color(0xFF1A1A1A)
+val PermanentMonoPrimary = Color(0xFFF2F2F2)
 val PermanentMonoSecondary = Color(0xFFBDBDBD)
 val PermanentMonoTertiary = Color(0xFF8A8A8A)
-val PermanentMonoTextPrimary = Color(0xFFF5F5F5)
+val PermanentMonoTextPrimary = Color(0xFFFFFFFF)
 val PermanentMonoTextSecondary = Color(0xFFA8A8A8)
 val PermanentMonoTextMuted = Color(0xFF737373)
 
@@ -44,13 +44,13 @@ var TextMuted by mutableStateOf(PermanentMonoTextMuted)
 
 private val LockedDarkMonochromeColorScheme: ColorScheme = darkColorScheme(
     primary = PermanentMonoPrimary,
-    onPrimary = Color(0xFF111111),
+    onPrimary = Color(0xFF000000),
     primaryContainer = PermanentMonoPrimary.copy(alpha = 0.16f),
     onPrimaryContainer = Color.White,
     secondary = PermanentMonoSecondary,
-    onSecondary = Color(0xFF111111),
+    onSecondary = Color(0xFF000000),
     tertiary = PermanentMonoTertiary,
-    onTertiary = Color(0xFF111111),
+    onTertiary = Color(0xFF000000),
     background = PermanentMonoBackground,
     onBackground = PermanentMonoTextPrimary,
     surface = PermanentMonoSurface,
@@ -60,6 +60,7 @@ private val LockedDarkMonochromeColorScheme: ColorScheme = darkColorScheme(
     surfaceContainer = PermanentMonoSurface,
     surfaceContainerHigh = PermanentMonoSurfaceHigh,
     surfaceContainerLow = PermanentMonoBackground,
+    surfaceContainerLowest = PermanentMonoBackground,
     outline = PermanentMonoBorder,
     outlineVariant = PermanentMonoBorderSubtle
 )
@@ -67,8 +68,8 @@ private val LockedDarkMonochromeColorScheme: ColorScheme = darkColorScheme(
 @Composable
 fun UtaWaveTheme(
     @Suppress("UNUSED_PARAMETER") darkMode: String = "ON",
-    @Suppress("UNUSED_PARAMETER") pureBlack: Boolean = false,
-    @Suppress("UNUSED_PARAMETER") accentColorHex: String = "#EAEAEA",
+    @Suppress("UNUSED_PARAMETER") pureBlack: Boolean = true,
+    @Suppress("UNUSED_PARAMETER") accentColorHex: String = "#F2F2F2",
     @Suppress("UNUSED_PARAMETER") isDynamicPalette: Boolean = false,
     @Suppress("UNUSED_PARAMETER") isMonochrome: Boolean = true,
     selectedFont: String = "SYSTEM",
@@ -102,8 +103,8 @@ fun UtaWaveTheme(
 
     GlassBackgroundBrush = Brush.verticalGradient(
         listOf(
-            PermanentMonoSurfaceElevated.copy(alpha = 0.88f),
-            PermanentMonoBackground.copy(alpha = 0.84f)
+            PermanentMonoSurfaceElevated.copy(alpha = 0.86f),
+            PermanentMonoBackground.copy(alpha = 0.92f)
         )
     )
     GlassBorderBrush = Brush.verticalGradient(

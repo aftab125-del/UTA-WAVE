@@ -148,7 +148,7 @@ fun ArtistScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF0D0D0D))
+            .background(Color.Black)
     ) {
         when {
             isLoading -> {
@@ -245,8 +245,8 @@ fun ArtistScreen(
                                             colors = listOf(
                                                 Color.Black.copy(alpha = 0.35f),
                                                 Color.Transparent,
-                                                Color(0xFF0D0D0D).copy(alpha = 0.85f),
-                                                Color(0xFF0D0D0D)
+                                                Color.Black.copy(alpha = 0.85f),
+                                                Color.Black
                                             )
                                         )
                                     )

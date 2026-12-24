@@ -54,6 +54,27 @@ class CanvasMultiProvidersTest {
             "https://mvod.itunes.apple.com/custom.m3u8",
             AppleMusicCanvasProvider.extractEditorialVideoUrl(fallbackOnly)
         )
+
+        val pair = AppleMusicCanvasProvider.extractEditorialVideoPair(ev)
+        assertEquals("https://mvod.itunes.apple.com/square.m3u8", pair.squareUrl)
+        assertEquals("https://mvod.itunes.apple.com/tall.m3u8", pair.tallUrl)
+
+        val albumJson = JSONObject().put(
+            "data",
+            JSONArray().put(
+                JSONObject().put(
+                    "attributes",
+                    JSONObject()
+                        .put("name", "After Hours")
+                        .put("artistName", "The Weeknd")
+                        .put("editorialVideo", ev)
+                )
+            )
+        )
+        val parsedAlbum = AppleMusicCanvasProvider.parseAlbumResponse(albumJson, albumId = "1499378108")
+        assertNotNull(parsedAlbum)
+        assertEquals("https://mvod.itunes.apple.com/square.m3u8", parsedAlbum?.preferredUrl(preferPortrait = false))
+        assertEquals("https://mvod.itunes.apple.com/tall.m3u8", parsedAlbum?.preferredUrl(preferPortrait = true))
     }
 
     @Test

@@ -16,6 +16,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -30,9 +31,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -286,22 +290,6 @@ fun FullscreenPlayerSheet(
         isLyricsLoading = false
     }
 
-    // Live active lyric line
-    val effectiveMiniPosMs = remember(playerState.positionMs, customEdit) {
-        CustomLyricsHelper.effectivePositionMs(playerState.positionMs, customEdit?.lyricsOffsetMs ?: 0L)
-    }
-    val activeLyricText = remember(effectiveMiniPosMs, lyricLines, settings.aiRomanizationEnabled, settings.romanizeAsMainLyrics) {
-        if (lyricLines.isNotEmpty()) {
-            val matching = lyricLines.lastOrNull { it.timestampMs <= effectiveMiniPosMs }
-            val baseText = matching?.text?.takeIf { it.isNotBlank() }
-            if (baseText != null && settings.aiRomanizationEnabled && settings.romanizeAsMainLyrics) {
-                com.uta.wave.data.lyrics.LyricsRomanizer.romanizeLine(baseText) ?: baseText
-            } else {
-                baseText
-            }
-        } else null
-    }
-
     // Audio stream volume management
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val maxVol = remember { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
@@ -311,10 +299,6 @@ fun FullscreenPlayerSheet(
 
     val glassConfig = LocalGlassEffectConfig.current
     val useGlass = glassConfig.isEnabledFor(GlassComponent.PLAYER)
-
-    val currentRatio = if (playerState.durationMs > 0) {
-        (playerState.positionMs.toFloat() / playerState.durationMs.toFloat()).coerceIn(0f, 1f)
-    } else 0f
 
     val clearArtworkAlpha by animateFloatAsState(
         targetValue = if (showLyrics) 0f else 1f,
@@ -330,7 +314,7 @@ fun FullscreenPlayerSheet(
 
     // Canvas artwork video state (precedence: rotating thumbnail disables canvas)
     var canvasArtwork by remember(track.id) { mutableStateOf<CanvasArtwork?>(null) }
-    LaunchedEffect(track.id, effectiveCanvasMode) {
+    LaunchedEffect(track.id, effectiveCanvasMode, settings.allowYouTubeMvCanvasFallback) {
         if (effectiveCanvasMode != CanvasDisplayMode.OFF) {
             canvasArtwork = CanvasArtworkProvider.getCanvas(
                 context = context,
@@ -338,7 +322,8 @@ fun FullscreenPlayerSheet(
                 title = track.title,
                 artist = track.artist,
                 album = track.album?.takeIf { it.isNotBlank() },
-                durationSeconds = track.durationSeconds
+                durationSeconds = track.durationSeconds,
+                allowYouTubeMvFallback = settings.allowYouTubeMvCanvasFallback
             )
         } else {
             canvasArtwork = null
@@ -375,7 +360,7 @@ fun FullscreenPlayerSheet(
         }
         lastSeekBackTime = now
         currentBackSec = sec
-        val target = (playerState.positionMs - (sec * 1000L)).coerceAtLeast(0L)
+        val target = (playbackManager.positionFlow.value - (sec * 1000L)).coerceAtLeast(0L)
         onSeekTo(target)
         seekFeedbackDirection = "-${sec}s"
     }
@@ -392,19 +377,24 @@ fun FullscreenPlayerSheet(
         }
         lastSeekForwardTime = now
         currentForwardSec = sec
-        val target = (playerState.positionMs + (sec * 1000L)).coerceAtMost(playerState.durationMs)
+        val target = (playbackManager.positionFlow.value + (sec * 1000L)).coerceAtMost(playerState.durationMs)
         onSeekTo(target)
         seekFeedbackDirection = "+${sec}s"
     }
 
-    // Wavy cookie play/pause morph & rotation
+    // Wavy cookie play/pause morph & rotation (respecting reduced motion)
+    val reduceMotion = com.uta.wave.ui.theme.rememberReduceMotion()
     val cookieIndent by animateFloatAsState(
         targetValue = if (settings.wavyPlayPause && playerState.isPlaying) 0.14f else 0f,
         animationSpec = tween(400),
         label = "cookieIndent"
     )
     val infiniteTransition = rememberInfiniteTransition(label = "cookieRotationTransition")
-    val cookieRotation by if (settings.wavyPlayPause && playerState.isPlaying) {
+    val cookieRotation by if (com.uta.wave.ui.theme.MotionPolicy.shouldRunDecorativeAnimation(
+            isPlaying = settings.wavyPlayPause && playerState.isPlaying,
+            animatorScaleEnabled = !reduceMotion
+        )
+    ) {
         infiniteTransition.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
@@ -524,21 +514,26 @@ fun FullscreenPlayerSheet(
                 shape = RoundedCornerShape(topStart = (progress * 28).dp, topEnd = (progress * 28).dp)
                 clip = progress > 0.005f
             }
-            .background(Color(0xFF0D0D0D))
+            .background(Color.Black)
     ) {
         val hasCanvasVideo = effectiveCanvasMode != CanvasDisplayMode.OFF &&
             canvasArtwork?.preferredAnimationUrl != null
         val isFullBleedCanvas = effectiveCanvasMode == CanvasDisplayMode.FULL_BLEED && hasCanvasVideo
 
         if (isAppleMusic) {
-            // LAYER 1: Deep atmospheric blurred background (150dp blur)
+            // LAYER 1: Deep atmospheric blurred background (downsampled before Gaussian blur to save GPU fill)
             val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                Modifier.blur(150.dp)
+                Modifier.blur(56.dp)
             } else {
                 Modifier
             }
             AsyncImage(
-                model = track.artworkUrl,
+                model = coil.request.ImageRequest.Builder(context)
+                    .data(track.artworkUrl)
+                    .size(96, 96)
+                    .allowHardware(false)
+                    .crossfade(160)
+                    .build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -556,8 +551,8 @@ fun FullscreenPlayerSheet(
                         .alpha(if (showLyrics) 0.15f else 0.40f)
                 )
                 CanvasArtworkPlayer(
-                    primaryUrl = canvasArtwork?.preferredAnimationUrl,
-                    fallbackUrl = canvasArtwork?.videoUrl,
+                    primaryUrl = canvasArtwork?.preferredUrl(preferPortrait = true),
+                    fallbackUrl = canvasArtwork?.preferredAnimationUrl,
                     isPlaying = playerState.isPlaying,
                     modifier = Modifier.fillMaxSize(),
                     clipStartMs = canvasArtwork?.clipStartMs,
@@ -591,7 +586,7 @@ fun FullscreenPlayerSheet(
                         isRotatingEnabled = true,
                         isCanvasEnabled = false,
                         onSeekDelta = { deltaMs ->
-                            val target = (playerState.positionMs + deltaMs).coerceIn(0L, playerState.durationMs)
+                            val target = (playbackManager.positionFlow.value + deltaMs).coerceIn(0L, playerState.durationMs)
                             onSeekTo(target)
                         },
                         onTogglePlayPause = onTogglePlayPause,
@@ -663,7 +658,7 @@ fun FullscreenPlayerSheet(
                         // Canvas Looping Video overlay (Artwork Box mode)
                         if (effectiveCanvasMode == CanvasDisplayMode.ARTWORK_BOX && hasCanvasVideo) {
                             CanvasArtworkPlayer(
-                                primaryUrl = canvasArtwork?.preferredAnimationUrl,
+                                primaryUrl = canvasArtwork?.preferredUrl(preferPortrait = false),
                                 fallbackUrl = canvasArtwork?.videoUrl,
                                 isPlaying = playerState.isPlaying,
                                 modifier = Modifier.fillMaxSize(),
@@ -744,8 +739,8 @@ fun FullscreenPlayerSheet(
             )
             if (isFullBleedCanvas) {
                 CanvasArtworkPlayer(
-                    primaryUrl = canvasArtwork?.preferredAnimationUrl,
-                    fallbackUrl = canvasArtwork?.videoUrl,
+                    primaryUrl = canvasArtwork?.preferredUrl(preferPortrait = true),
+                    fallbackUrl = canvasArtwork?.preferredAnimationUrl,
                     isPlaying = playerState.isPlaying,
                     modifier = Modifier.fillMaxSize(),
                     clipStartMs = canvasArtwork?.clipStartMs,
@@ -768,9 +763,10 @@ fun FullscreenPlayerSheet(
         }
 
         if (showLyrics) {
+            val liveLyricsPosMs by playbackManager.positionFlow.collectAsState()
             LyricsSheet(
                 track = track,
-                currentPositionMs = playerState.positionMs,
+                currentPositionMs = liveLyricsPosMs,
                 onSeekTo = onSeekTo,
                 isPlaying = playerState.isPlaying,
                 onTogglePlayPause = onTogglePlayPause,
@@ -793,78 +789,25 @@ fun FullscreenPlayerSheet(
                     .padding(top = 8.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                // Top Bar: Down Chevron, subtle drag handle, Listen Together & Cast icons
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(swipeCollapseModifier)
-                        .padding(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = onCollapse) {
-                        Icon(
-                            imageVector = Icons.Default.KeyboardArrowDown,
-                            contentDescription = "Collapse",
-                            tint = Color.White.copy(alpha = 0.9f),
-                            modifier = Modifier.size(32.dp)
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .width(42.dp)
-                            .height(5.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.45f))
-                    )
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { showListenTogether = true }) {
-                            Icon(
-                                imageVector = Icons.Default.Group,
-                                contentDescription = "Listen Together",
-                                tint = if (roomState != null) com.uta.wave.ui.theme.ElectricViolet else Color.White.copy(alpha = 0.85f),
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-
-                        IconButton(onClick = {
-                            showAudioDevices = true
-                        }) {
-                            Icon(
-                                imageVector = if (playerState.isCasting) {
-                                    Icons.Default.CastConnected
-                                } else {
-                                    Icons.Default.Cast
-                                },
-                                contentDescription = if (playerState.isCasting) {
-                                    "Casting to ${playerState.castDeviceName ?: "Cast"}"
-                                } else {
-                                    "Cast"
-                                },
-                                tint = if (playerState.isCasting) {
-                                    com.uta.wave.ui.theme.ElectricViolet
-                                } else {
-                                    Color.White.copy(alpha = 0.85f)
-                                },
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    }
-                }
-
-                // Echo-style Frosted Mode Pill Bar: Static | Live Canvas
+                // Single Floating Top Pill Bar: Static | Live Canvas | Crossfade ON/OFF Slider
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp),
+                        .then(swipeCollapseModifier)
+                        .padding(top = 10.dp, start = 14.dp, end = 14.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     PlayerVisualModePill(
                         selectedMode = CanvasPlaybackSupport.resolvePlayerVisualMode(effectiveCanvasMode),
                         onModeSelected = { selectedMode ->
                             userPrefs.updatePlayerVisualMode(selectedMode)
+                        },
+                        crossfadeEnabled = settings.crossfadeEnabled,
+                        onCrossfadeChanged = { enabled ->
+                            userPrefs.updateCrossfadeEnabled(enabled)
+                            if (enabled && settings.crossfadeDuration < 1f) {
+                                userPrefs.updateCrossfadeDuration(5.0f)
+                            }
                         }
                     )
                 }
@@ -919,23 +862,16 @@ fun FullscreenPlayerSheet(
                 Spacer(modifier = Modifier.weight(1f))
 
                 // 1. Live Synced Lyric Preview Line (Above Title)
-                if (!activeLyricText.isNullOrBlank()) {
-                    Text(
-                        text = activeLyricText,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 15.sp
-                        ),
-                        color = Color.White.copy(alpha = 0.95f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 24.dp)
-                            .clickable { showLyrics = true }
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                }
+                LiveLyricPreviewLine(
+                    playbackManager = playbackManager,
+                    lyricLines = lyricLines,
+                    customEdit = customEdit,
+                    aiRomanizationEnabled = settings.aiRomanizationEnabled,
+                    romanizeAsMainLyrics = settings.romanizeAsMainLyrics,
+                    showFallback = false,
+                    isLyricsLoading = isLyricsLoading,
+                    onClick = { showLyrics = true }
+                )
 
                 // 2. Track Title & Artist with [E] Explicit Badge + Right Actions (⋮, ♡)
                 Row(
@@ -1067,38 +1003,19 @@ fun FullscreenPlayerSheet(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 // 3. Player Seeker & Timestamps
-                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
-                    PlayerSeeker(
-                        sliderStyle = settings.sliderStyle,
-                        progress = currentRatio,
-                        isPlaying = playerState.isPlaying,
-                        onSeek = { ratio ->
-                            val targetMs = (ratio * playerState.durationMs).toLong()
-                            onSeekTo(targetMs)
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        activeColor = Color.White.copy(alpha = 0.9f),
-                        inactiveColor = Color.White.copy(alpha = 0.22f),
-                        thumbColor = Color.White,
-                        enableHaptics = settings.enableSliderHaptics
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = formatMs(playerState.positionMs),
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
-                            color = Color.White.copy(alpha = 0.65f)
-                        )
-                        Text(
-                            text = formatMs(playerState.durationMs),
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
-                            color = Color.White.copy(alpha = 0.65f)
-                        )
-                    }
-                }
+                FullscreenSeekerAndTimestamps(
+                    playbackManager = playbackManager,
+                    durationMs = playerState.durationMs,
+                    sliderStyle = settings.sliderStyle,
+                    isPlaying = playerState.isPlaying,
+                    enableHaptics = settings.enableSliderHaptics,
+                    onSeekTo = onSeekTo,
+                    activeColor = Color.White.copy(alpha = 0.9f),
+                    thumbColor = Color.White,
+                    timestampAlpha = 0.65f,
+                    timestampFontWeight = FontWeight.Medium,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp)
+                )
 
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -1461,7 +1378,7 @@ fun FullscreenPlayerSheet(
                         isRotatingEnabled = settings.rotatingThumbnail,
                         isCanvasEnabled = effectiveCanvasMode == CanvasDisplayMode.ARTWORK_BOX,
                         onSeekDelta = { deltaMs ->
-                            val target = (playerState.positionMs + deltaMs).coerceIn(0L, playerState.durationMs)
+                            val target = (playbackManager.positionFlow.value + deltaMs).coerceIn(0L, playerState.durationMs)
                             onSeekTo(target)
                         },
                         onTogglePlayPause = onTogglePlayPause,
@@ -1482,27 +1399,16 @@ fun FullscreenPlayerSheet(
 
                     Spacer(modifier = Modifier.height(20.dp))
 
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { showLyrics = true }
-                            .padding(horizontal = 16.dp, vertical = 6.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = activeLyricText
-                                ?: if (isLyricsLoading) "Loading synchronized lyrics..." else "Tap for full synchronized lyrics",
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 15.sp
-                            ),
-                            color = if (activeLyricText != null) Color.White else Color.White.copy(alpha = 0.55f),
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    LiveLyricPreviewLine(
+                        playbackManager = playbackManager,
+                        lyricLines = lyricLines,
+                        customEdit = customEdit,
+                        aiRomanizationEnabled = settings.aiRomanizationEnabled,
+                        romanizeAsMainLyrics = settings.romanizeAsMainLyrics,
+                        showFallback = true,
+                        isLyricsLoading = isLyricsLoading,
+                        onClick = { showLyrics = true }
+                    )
                 }
 
                 // Title, Artist & Badges
@@ -1599,44 +1505,24 @@ fun FullscreenPlayerSheet(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 // Seeker
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    PlayerSeeker(
-                        sliderStyle = settings.sliderStyle,
-                        progress = currentRatio,
-                        isPlaying = playerState.isPlaying,
-                        onSeek = { ratio ->
-                            val targetMs = (ratio * playerState.durationMs).toLong()
-                            onSeekTo(targetMs)
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        activeColor = Color(0xFFEAEAEA),
-                        inactiveColor = Color.White.copy(alpha = 0.22f),
-                        thumbColor = Color(0xFFEAEAEA),
-                        enableHaptics = settings.enableSliderHaptics
-                    )
-
-                    Spacer(modifier = Modifier.height(2.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = formatMs(playerState.positionMs),
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                            color = Color.White.copy(alpha = 0.6f)
-                        )
-                        Text(
-                            text = formatMs(playerState.durationMs),
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                            color = Color.White.copy(alpha = 0.6f)
-                        )
-                    }
-                }
+                FullscreenSeekerAndTimestamps(
+                    playbackManager = playbackManager,
+                    durationMs = playerState.durationMs,
+                    sliderStyle = settings.sliderStyle,
+                    isPlaying = playerState.isPlaying,
+                    enableHaptics = settings.enableSliderHaptics,
+                    onSeekTo = onSeekTo,
+                    activeColor = Color(0xFFEAEAEA),
+                    thumbColor = Color(0xFFEAEAEA),
+                    timestampAlpha = 0.6f,
+                    timestampFontWeight = FontWeight.Normal,
+                    modifier = Modifier.fillMaxWidth()
+                )
 
                 Spacer(modifier = Modifier.height(14.dp))
 
                 var showPodcastVideo by remember(track.id) { mutableStateOf(false) }
+                var podcastModalInitialPosMs by remember(track.id) { mutableLongStateOf(0L) }
                 val isPodcastPlaying = remember(track.id, track.artistId, track.musicVideoType, playerState.durationMs) {
                     PodcastEpisodePolicy.isPodcastEpisode(track, playerState.durationMs)
                 }
@@ -1657,7 +1543,7 @@ fun FullscreenPlayerSheet(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable {
-                                    onSeekTo((playerState.positionMs - PodcastEpisodePolicy.SKIP_BACK_MS).coerceAtLeast(0L))
+                                    onSeekTo((playbackManager.positionFlow.value - PodcastEpisodePolicy.SKIP_BACK_MS).coerceAtLeast(0L))
                                 }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
@@ -1690,7 +1576,7 @@ fun FullscreenPlayerSheet(
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable {
                                     val dur = playerState.durationMs.coerceAtLeast(0L)
-                                    val raw = playerState.positionMs + PodcastEpisodePolicy.SKIP_FORWARD_MS
+                                    val raw = playbackManager.positionFlow.value + PodcastEpisodePolicy.SKIP_FORWARD_MS
                                     onSeekTo(if (dur > 0L) raw.coerceAtMost(dur) else raw)
                                 }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -1708,6 +1594,7 @@ fun FullscreenPlayerSheet(
                                     if (playerState.isPlaying) {
                                         onTogglePlayPause()
                                     }
+                                    podcastModalInitialPosMs = playbackManager.positionFlow.value
                                     showPodcastVideo = true
                                 }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -1722,7 +1609,7 @@ fun FullscreenPlayerSheet(
                 if (showPodcastVideo) {
                     PodcastVideoModal(
                         track = track,
-                        initialPositionMs = playerState.positionMs,
+                        initialPositionMs = podcastModalInitialPosMs,
                         initialSpeed = settings.podcastPlaybackSpeed,
                         onCloseWithPosition = { syncedPos ->
                             showPodcastVideo = false
@@ -2313,18 +2200,21 @@ private fun PlayerSourceAndCodecRow(
 private fun PlayerVisualModePill(
     selectedMode: PlayerVisualMode,
     onModeSelected: (PlayerVisualMode) -> Unit,
+    crossfadeEnabled: Boolean,
+    onCrossfadeChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
         shape = CircleShape,
-        color = Color(0xFF141414).copy(alpha = 0.56f),
+        color = Color.Black.copy(alpha = 0.64f),
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+        shadowElevation = 10.dp,
         modifier = modifier
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp)
         ) {
             PlayerVisualModePillTab(
                 title = "Static",
@@ -2338,6 +2228,111 @@ private fun PlayerVisualModePill(
                 isSelected = selectedMode == PlayerVisualMode.LIVE_CANVAS,
                 onClick = { onModeSelected(PlayerVisualMode.LIVE_CANVAS) }
             )
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 4.dp)
+                    .width(1.dp)
+                    .height(16.dp)
+                    .background(Color.White.copy(alpha = 0.18f))
+            )
+            CrossfadeSliderToggle(
+                enabled = crossfadeEnabled,
+                onToggle = onCrossfadeChanged
+            )
+        }
+    }
+}
+
+@Composable
+private fun CrossfadeSliderToggle(
+    enabled: Boolean,
+    onToggle: (Boolean) -> Unit
+) {
+    val trackColor by animateColorAsState(
+        targetValue = if (enabled) Color.White.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.14f),
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "crossfadeTrack"
+    )
+    val thumbColor by animateColorAsState(
+        targetValue = if (enabled) Color.Black else Color.White.copy(alpha = 0.85f),
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "crossfadeThumb"
+    )
+    val labelColor by animateColorAsState(
+        targetValue = if (enabled) Color.White else Color.White.copy(alpha = 0.68f),
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "crossfadeLabel"
+    )
+    val thumbBias by animateFloatAsState(
+        targetValue = if (enabled) 1f else 0f,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "crossfadeThumbPos"
+    )
+    val density = LocalDensity.current
+    val travelPx = with(density) { 22.dp.toPx() }
+    var dragAccum by remember(enabled) { mutableFloatStateOf(0f) }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .clip(CircleShape)
+            .clickable { onToggle(!enabled) }
+            .pointerInput(enabled) {
+                detectHorizontalDragGestures(
+                    onDragStart = { dragAccum = 0f },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        dragAccum += dragAmount
+                    },
+                    onDragEnd = {
+                        if (dragAccum > 14f && !enabled) {
+                            onToggle(true)
+                        } else if (dragAccum < -14f && enabled) {
+                            onToggle(false)
+                        }
+                    }
+                )
+            }
+            .padding(start = 6.dp, end = 6.dp, top = 5.dp, bottom = 5.dp)
+    ) {
+        Text(
+            text = "Crossfade",
+            maxLines = 1,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = if (enabled) FontWeight.SemiBold else FontWeight.Medium,
+                fontSize = 11.sp
+            ),
+            color = labelColor
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Box(
+            modifier = Modifier
+                .width(42.dp)
+                .height(20.dp)
+                .clip(CircleShape)
+                .background(trackColor)
+                .border(1.dp, Color.White.copy(alpha = if (enabled) 0.35f else 0.16f), CircleShape)
+                .padding(horizontal = 3.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Text(
+                text = if (enabled) "ON" else "OFF",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = if (enabled) Color.Black else Color.White.copy(alpha = 0.72f),
+                modifier = Modifier
+                    .align(if (enabled) Alignment.CenterStart else Alignment.CenterEnd)
+                    .padding(horizontal = 3.dp)
+            )
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset((thumbBias * travelPx).roundToInt(), 0) }
+                    .size(14.dp)
+                    .clip(CircleShape)
+                    .background(thumbColor)
+            )
         }
     }
 }
@@ -2350,7 +2345,7 @@ private fun PlayerVisualModePillTab(
     onClick: () -> Unit
 ) {
     val pillBg by animateColorAsState(
-        targetValue = if (isSelected) Color.White.copy(alpha = 0.20f) else Color.Transparent,
+        targetValue = if (isSelected) Color.White.copy(alpha = 0.22f) else Color.Transparent,
         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
         label = "visualModePillBg"
     )
@@ -2366,22 +2361,22 @@ private fun PlayerVisualModePillTab(
             .clip(CircleShape)
             .background(pillBg, CircleShape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .padding(horizontal = 9.dp, vertical = 6.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = contentTint,
-            modifier = Modifier.size(14.dp)
+            modifier = Modifier.size(13.dp)
         )
-        Spacer(modifier = Modifier.width(5.dp))
+        Spacer(modifier = Modifier.width(4.dp))
         Text(
             text = title,
             maxLines = 1,
             style = MaterialTheme.typography.labelMedium.copy(
                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                fontSize = 12.sp,
-                letterSpacing = 0.15.sp
+                fontSize = 11.5.sp,
+                letterSpacing = 0.1.sp
             ),
             color = contentTint
         )
@@ -2423,5 +2418,137 @@ private fun AlignmentStatusPill(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+@Composable
+private fun FullscreenSeekerAndTimestamps(
+    playbackManager: com.uta.wave.player.PlaybackManager,
+    durationMs: Long,
+    sliderStyle: String,
+    isPlaying: Boolean,
+    enableHaptics: Boolean,
+    onSeekTo: (Long) -> Unit,
+    activeColor: Color,
+    thumbColor: Color,
+    timestampAlpha: Float,
+    timestampFontWeight: FontWeight,
+    modifier: Modifier = Modifier
+) {
+    val positionMs by playbackManager.positionFlow.collectAsState()
+    val ratio = if (durationMs > 0L) {
+        (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+
+    Column(modifier = modifier) {
+        PlayerSeeker(
+            sliderStyle = sliderStyle,
+            progress = ratio,
+            isPlaying = isPlaying,
+            onSeek = { seekRatio ->
+                val targetMs = (seekRatio * durationMs).toLong()
+                onSeekTo(targetMs)
+            },
+            modifier = Modifier.fillMaxWidth(),
+            activeColor = activeColor,
+            inactiveColor = Color.White.copy(alpha = 0.22f),
+            thumbColor = thumbColor,
+            enableHaptics = enableHaptics
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = formatMs(positionMs),
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 12.sp,
+                    fontWeight = timestampFontWeight
+                ),
+                color = Color.White.copy(alpha = timestampAlpha)
+            )
+            Text(
+                text = formatMs(durationMs),
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 12.sp,
+                    fontWeight = timestampFontWeight
+                ),
+                color = Color.White.copy(alpha = timestampAlpha)
+            )
+        }
+    }
+}
+
+@Composable
+private fun LiveLyricPreviewLine(
+    playbackManager: com.uta.wave.player.PlaybackManager,
+    lyricLines: List<LyricLine>,
+    customEdit: SongCustomEdit?,
+    aiRomanizationEnabled: Boolean,
+    romanizeAsMainLyrics: Boolean,
+    showFallback: Boolean,
+    isLyricsLoading: Boolean,
+    onClick: () -> Unit
+) {
+    val positionMs by playbackManager.positionFlow.collectAsState()
+    val effectivePosMs = remember(positionMs, customEdit) {
+        CustomLyricsHelper.effectivePositionMs(positionMs, customEdit?.lyricsOffsetMs ?: 0L)
+    }
+    val activeLyricText = remember(
+        effectivePosMs,
+        lyricLines,
+        aiRomanizationEnabled,
+        romanizeAsMainLyrics
+    ) {
+        if (lyricLines.isNotEmpty()) {
+            val matching = lyricLines.lastOrNull { it.timestampMs <= effectivePosMs }
+            val baseText = matching?.text?.takeIf { it.isNotBlank() }
+            if (baseText != null && aiRomanizationEnabled && romanizeAsMainLyrics) {
+                com.uta.wave.data.lyrics.LyricsRomanizer.romanizeLine(baseText) ?: baseText
+            } else {
+                baseText
+            }
+        } else null
+    }
+
+    if (showFallback) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = activeLyricText
+                    ?: if (isLyricsLoading) "Loading synchronized lyrics..." else "Tap for full synchronized lyrics",
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp
+                ),
+                color = if (activeLyricText != null) Color.White else Color.White.copy(alpha = 0.55f),
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    } else if (!activeLyricText.isNullOrBlank()) {
+        Text(
+            text = activeLyricText,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 15.sp
+            ),
+            color = Color.White.copy(alpha = 0.95f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .clickable(onClick = onClick)
+        )
+        Spacer(modifier = Modifier.height(4.dp))
     }
 }

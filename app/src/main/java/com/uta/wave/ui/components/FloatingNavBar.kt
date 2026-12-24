@@ -12,6 +12,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -122,7 +123,7 @@ fun FloatingNavBar(
     val glassConfig = LocalGlassEffectConfig.current
     val useGlass = glassConfig.isEnabledFor(GlassComponent.NAV_BAR)
     val miniPlayerBackground = settings.miniplayerBackgroundStyle
-    val isGlassMini = (miniPlayerBackground == "LIQUID_GLASS" || glassConfig.isEnabledFor(GlassComponent.MINI_PLAYER)) && isGlassSupported() && !isPureBlack
+    val isGlassMini = (miniPlayerBackground == "LIQUID_GLASS" || glassConfig.isEnabledFor(GlassComponent.MINI_PLAYER)) && isGlassSupported()
     val isDynamicMini = !isGlassMini && miniPlayerBackground in listOf("BLUR", "GLOW_ANIMATED", "LIVE_MESH", "ACRYLIC_BLUR")
 
     val adaptiveTextColor =
@@ -143,17 +144,28 @@ fun FloatingNavBar(
         NavTab(2, "Library", Icons.AutoMirrored.Filled.QueueMusic, Icons.AutoMirrored.Outlined.QueueMusic)
     )
 
-    // Infinite rotation for spinning vinyl disk
-    val infiniteTransition = rememberInfiniteTransition(label = "VinylSpinCollapsed")
-    val rotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 8000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "DiskRotationCollapsed"
+    // Infinite rotation only while collapsed, track present, playing, and reduced motion off
+    val reduceMotion = com.uta.wave.ui.theme.rememberReduceMotion()
+    val runCollapsedSpin = com.uta.wave.ui.theme.MotionPolicy.shouldRunDecorativeAnimation(
+        isPlaying = playerState.isPlaying,
+        isVisible = isCollapsed && currentTrack != null,
+        animatorScaleEnabled = !reduceMotion
     )
+    val rotation = if (runCollapsedSpin) {
+        val infiniteTransition = rememberInfiniteTransition(label = "VinylSpinCollapsed")
+        val animated by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 8000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "DiskRotationCollapsed"
+        )
+        animated
+    } else {
+        0f
+    }
 
     Box(
         modifier = modifier
@@ -167,7 +179,17 @@ fun FloatingNavBar(
         AnimatedContent(
             targetState = shouldShowMerged,
             transitionSpec = {
-                fadeIn(animationSpec = tween(220)) togetherWith fadeOut(animationSpec = tween(180))
+                if (reduceMotion) {
+                    fadeIn(tween(110)) togetherWith fadeOut(tween(90))
+                } else {
+                    (fadeIn(tween(190)) + scaleIn(
+                        initialScale = 0.96f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    )).togetherWith(fadeOut(tween(150)))
+                }
             },
             label = "BottomBarModeAnimation"
         ) { merged ->
@@ -228,7 +250,7 @@ fun FloatingNavBar(
                             .clip(RoundedCornerShape(25.dp))
                             .background(
                                 if (isDynamicMini) {
-                                    Brush.linearGradient(listOf(Color(0xFF0D0D0D), Color(0xFF0D0D0D)))
+                                    Brush.linearGradient(listOf(Color.Black, Color.Black))
                                 } else {
                                     Brush.verticalGradient(
                                         listOf(Color(0xD91A1A1A), Color(0xBF141414))
@@ -269,7 +291,9 @@ fun FloatingNavBar(
                                 style = miniPlayerBackground,
                                 artworkUrl = currentTrack.artworkUrl,
                                 modifier = Modifier.matchParentSize(),
-                                shape = RoundedCornerShape(25.dp)
+                                shape = RoundedCornerShape(25.dp),
+                                isPlaying = playerState.isPlaying,
+                                isVisible = isCollapsed
                             )
                         }
 
@@ -372,9 +396,12 @@ fun FloatingNavBar(
                                 }
                             }
 
-                            // Thin progress line at bottom of pill
+                            // Thin progress line collecting positionFlow locally
+                            val livePosMs by remember(context) {
+                                com.uta.wave.player.PlaybackManager.getInstance(context).positionFlow
+                            }.collectAsState()
                             val progress = if (playerState.durationMs > 0) {
-                                (playerState.positionMs.toFloat() / playerState.durationMs.toFloat()).coerceIn(0f, 1f)
+                                (livePosMs.toFloat() / playerState.durationMs.toFloat()).coerceIn(0f, 1f)
                             } else 0f
 
                             Box(

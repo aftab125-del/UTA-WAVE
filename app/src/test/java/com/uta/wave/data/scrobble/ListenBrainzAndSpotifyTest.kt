@@ -1,6 +1,7 @@
 package com.uta.wave.data.scrobble
 
 import com.uta.wave.data.innertube.TrackItem
+import com.uta.wave.data.spotify.SpotifyHashProvider
 import com.uta.wave.data.spotify.SpotifyMatchScorer
 import com.uta.wave.data.spotify.SpotifyQueuePlanner
 import com.uta.wave.data.spotify.SpotifyTotpHelper
@@ -157,5 +158,59 @@ class ListenBrainzAndSpotifyTest {
         assertEquals(5, slice.startOffsetInWindow)
         assertEquals(20, slice.remainingTracks.size)
         assertNotNull(slice.remainingTracks.firstOrNull())
+    }
+
+    @Test
+    fun spotifyCanvas_parsesSearchTracksAndGraphqlCanvasUrl() {
+        val canvasHash = SpotifyHashProvider.getHash("canvas")
+        assertEquals(64, canvasHash.length)
+
+        val searchJson = JSONObject(
+            """
+            {
+              "data": {
+                "searchV2": {
+                  "tracksV2": {
+                    "items": [
+                      {
+                        "item": {
+                          "__typename": "TrackResponseWrapper",
+                          "_uri": "spotify:track:0VjIjW4GlUZAMYd2vXMi3b",
+                          "data": {
+                            "__typename": "Track",
+                            "name": "Blinding Lights",
+                            "artists": {"items": [{"profile": {"name": "The Weeknd"}}]}
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+            """.trimIndent()
+        )
+        val found = SpotifyTotpHelper.parseSearchTracks(searchJson)
+        assertEquals(1, found.size)
+        assertEquals("0VjIjW4GlUZAMYd2vXMi3b", found.first().id)
+        assertTrue(SpotifyMatchScorer.scoreTitleArtist("Blinding Lights", "The Weeknd", found.first()) >= 0.90)
+
+        val canvasJson = JSONObject(
+            """
+            {
+              "data": {
+                "trackUnion": {
+                  "canvas": {
+                    "url": "https://canvaz.scdn.co/upload/artist/sample/canvas.mp4"
+                  }
+                }
+              }
+            }
+            """.trimIndent()
+        )
+        assertEquals(
+            "https://canvaz.scdn.co/upload/artist/sample/canvas.mp4",
+            SpotifyTotpHelper.parseCanvasUrl(canvasJson)
+        )
     }
 }

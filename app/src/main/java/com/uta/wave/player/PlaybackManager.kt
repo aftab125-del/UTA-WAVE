@@ -246,7 +246,7 @@ class PlaybackManager private constructor(private val context: Context) {
         queueSnapshot = { _state.value.let { it.queue to it.queueIndex } },
         currentTrackProvider = { _state.value.currentTrack },
         currentPositionProvider = {
-            primaryPlayerInstance.currentPosition.takeIf { it > 0L } ?: _state.value.positionMs
+            primaryPlayerInstance.currentPosition.takeIf { it > 0L } ?: _positionFlow.value
         },
         onCastSessionStartedPauseLocal = {
             cancelCrossfade()
@@ -262,7 +262,7 @@ class PlaybackManager private constructor(private val context: Context) {
                 try {
                     primaryPlayerInstance.seekTo(castPosMs)
                 } catch (_: Exception) {}
-                _state.update { it.copy(positionMs = castPosMs) }
+                publishPosition(castPosMs, syncState = true)
             }
         },
         onCastEndedPauseLocal = {
@@ -289,7 +289,7 @@ class PlaybackManager private constructor(private val context: Context) {
                 android.widget.Toast.makeText(context, reason, android.widget.Toast.LENGTH_SHORT).show()
             }
             val currentTrack = _state.value.currentTrack
-            val currentPos = _state.value.positionMs
+            val currentPos = _positionFlow.value
             castManager.disconnect()
             if (currentTrack != null) {
                 playTrack(
@@ -414,6 +414,53 @@ class PlaybackManager private constructor(private val context: Context) {
 
     private val _state = MutableStateFlow(WavePlayerState())
     val state = _state.asStateFlow()
+
+    private val _positionFlow = MutableStateFlow(0L)
+    val positionFlow = _positionFlow.asStateFlow()
+
+    private val powerManager = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+
+    @Volatile
+    private var isUiForeground = true
+
+    @Volatile
+    private var isScreenInteractive = powerManager?.isInteractive != false
+
+    @Volatile
+    private var currentTrackIsLocalOrCached = false
+
+    @Volatile
+    private var lastQueueSavedPosMs = 0L
+
+    fun onUiForegroundChanged(inForeground: Boolean) {
+        isUiForeground = inForeground
+        AppLogger.d("UI foreground state changed: inForeground=$inForeground")
+    }
+
+    private fun isCurrentTrackLocalOrCached(onMainThread: Boolean = false): Boolean {
+        if (currentTrackIsLocalOrCached) return true
+        val track = _state.value.currentTrack
+        val isLocalUri = track?.videoId?.let {
+            it.startsWith("content://") || it.startsWith("file://")
+        } == true
+        if (isLocalUri) return true
+        if (onMainThread) {
+            val dur = runCatching { primaryPlayerInstance.duration }.getOrDefault(0L)
+            val bufferedPos = runCatching { primaryPlayerInstance.bufferedPosition }.getOrDefault(0L)
+            if (dur > 0L && bufferedPos >= (dur - 1_500L)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun publishPosition(positionMs: Long, syncState: Boolean = false) {
+        val clamped = positionMs.coerceAtLeast(0L)
+        _positionFlow.value = clamped
+        if (syncState && _state.value.positionMs != clamped) {
+            _state.update { it.copy(positionMs = clamped) }
+        }
+    }
 
     var waveSyncManager: com.uta.wave.sync.WaveSyncManager? = null
     var isRemoteSync: Boolean = false
@@ -600,6 +647,7 @@ class PlaybackManager private constructor(private val context: Context) {
     }
 
     fun onScreenInteractiveStateChanged(screenOn: Boolean) {
+        isScreenInteractive = screenOn
         screenOffVolumeController.update(
             primaryPlayerInstance.playWhenReady,
             primaryPlayerInstance.playbackState
@@ -609,14 +657,33 @@ class PlaybackManager private constructor(private val context: Context) {
     }
 
     private fun syncPlaybackLocks() {
+        val onMain = Looper.myLooper() == Looper.getMainLooper()
+        val playing = _state.value.isPlaying || (onMain && runCatching { primaryPlayerInstance.isPlaying }.getOrDefault(false))
+        val playbackState = if (onMain) {
+            runCatching { primaryPlayerInstance.playbackState }.getOrDefault(Player.STATE_IDLE)
+        } else {
+            Player.STATE_IDLE
+        }
+        val playWhenReady = if (onMain) {
+            runCatching { primaryPlayerInstance.playWhenReady }.getOrDefault(false)
+        } else {
+            playing
+        }
+        val buffering = _state.value.isBuffering || playbackState == Player.STATE_BUFFERING
         val holdLocks = BackgroundPlaybackPolicy.shouldHoldWakeAndWifiLocks(
-            isPlaying = _state.value.isPlaying || primaryPlayerInstance.isPlaying,
-            playWhenReady = primaryPlayerInstance.playWhenReady,
-            playbackState = primaryPlayerInstance.playbackState,
+            isPlaying = playing,
+            playWhenReady = playWhenReady,
+            playbackState = playbackState,
             isResolving = _state.value.isResolving
         )
         if (holdLocks) {
-            wakeLockHelper.acquireContinuousPlaybackLock()
+            val holdWifiLock = BackgroundPlaybackPolicy.shouldAcquireWifiLock(
+                isPlaying = playing,
+                isResolving = _state.value.isResolving || isPreResolvingNext,
+                isBuffering = buffering,
+                isLocalOrCached = isCurrentTrackLocalOrCached(onMainThread = onMain)
+            )
+            wakeLockHelper.acquireContinuousPlaybackLock(holdWifiLock = holdWifiLock)
         } else {
             wakeLockHelper.releaseContinuousPlaybackLock()
             wakeLockHelper.releaseTransitionLock()
@@ -660,6 +727,7 @@ class PlaybackManager private constructor(private val context: Context) {
                         } else if (deltaCastMs < 0L || deltaCastMs >= 60_000L) {
                             lastCastScrobblePosMs = cast.positionMs
                         }
+                        _positionFlow.value = cast.positionMs.coerceAtLeast(0L)
                         cur.copy(
                             isCasting = true,
                             isCastConnecting = cast.isConnecting,
@@ -1013,8 +1081,8 @@ class PlaybackManager private constructor(private val context: Context) {
                 screenOffVolumeController.update(exoPlayer.playWhenReady, playbackState)
                 when (playbackState) {
                     Player.STATE_BUFFERING -> {
-                        wakeLockHelper.acquireContinuousPlaybackLock()
                         _state.update { it.copy(isBuffering = true) }
+                        syncPlaybackLocks()
                     }
                     Player.STATE_READY -> {
                         wakeLockHelper.releaseTransitionLock()
@@ -1047,7 +1115,7 @@ class PlaybackManager private constructor(private val context: Context) {
                 _state.update { it.copy(isPlaying = isPlaying) }
                 if (isPlaying) {
                     ensureServiceStarted(promoteForeground = true)
-                    wakeLockHelper.acquireContinuousPlaybackLock()
+                    syncPlaybackLocks()
                     startProgressTracker()
                     _state.value.currentTrack?.let { track ->
                         val resumePos = primaryPlayerInstance.currentPosition.coerceAtLeast(0L)
@@ -1063,6 +1131,7 @@ class PlaybackManager private constructor(private val context: Context) {
                         }
                     }
                 } else {
+                    publishPosition(primaryPlayerInstance.currentPosition.coerceAtLeast(0L), syncState = true)
                     stopProgressTracker()
                     syncPlaybackLocks()
                 }
@@ -1241,19 +1310,21 @@ class PlaybackManager private constructor(private val context: Context) {
         progressJob?.cancel()
         progressJob = scope.launch {
             while (isActive) {
-                if (primaryPlayerInstance.isPlaying) {
-                    val currentPos = primaryPlayerInstance.currentPosition.coerceAtLeast(0L)
-                    val duration = primaryPlayerInstance.duration.coerceAtLeast(0L)
+                val isActivelyPlaying = primaryPlayerInstance.isPlaying
+                var currentPos = 0L
+                var duration = 0L
+                if (isActivelyPlaying) {
+                    currentPos = primaryPlayerInstance.currentPosition.coerceAtLeast(0L)
+                    duration = primaryPlayerInstance.duration.coerceAtLeast(0L)
 
-                    _state.update {
-                        it.copy(
-                            positionMs = currentPos,
-                            durationMs = duration
-                        )
+                    _positionFlow.value = currentPos
+                    if (_state.value.durationMs != duration) {
+                        _state.update { it.copy(durationMs = duration) }
                     }
 
                     // Save queue position periodically for persistence
-                    if (currentPos > 0 && currentPos % 5000 < 150) {
+                    if (currentPos > 0L && kotlin.math.abs(currentPos - lastQueueSavedPosMs) >= 5_000L) {
+                        lastQueueSavedPosMs = currentPos
                         savePersistentQueuePosition(currentPos)
                     }
 
@@ -1289,7 +1360,7 @@ class PlaybackManager private constructor(private val context: Context) {
                             val deltaMs = currentPos - lastListeningSamplePosMs
                             if (deltaMs >= 15_000L && deltaMs < 60_000L) {
                                 // Renew continuous wake lock during multi-hour screen-off playback sessions
-                                wakeLockHelper.acquireContinuousPlaybackLock()
+                                syncPlaybackLocks()
                                 lastListeningSamplePosMs = currentPos
                                 val deltaSec = (deltaMs / 1000L).toInt()
                                 scope.launch(Dispatchers.IO) {
@@ -1342,7 +1413,21 @@ class PlaybackManager private constructor(private val context: Context) {
                         checkSponsorBlockSkip(currentTrack, currentPos, duration)
                     }
                 }
-                delay(100)
+                val delayMs = if (isActivelyPlaying) {
+                    val crossfadeImminent = userPrefs.currentSettings.crossfadeEnabled &&
+                        duration > 10_000L &&
+                        (duration - currentPos) in 0L..18_000L
+                    BackgroundPlaybackPolicy.resolveProgressTickDelayMs(
+                        isPlaying = true,
+                        isUiForeground = isUiForeground,
+                        isScreenInteractive = isScreenInteractive,
+                        isCrossfadeTransitionImminent = crossfadeImminent || isCrossfading || isPreArming,
+                        isSleepFadeActive = isSleepTimerFading
+                    )
+                } else {
+                    BackgroundPlaybackPolicy.PROGRESS_TICK_BACKGROUND_MS
+                }
+                delay(delayMs)
             }
         }
     }
@@ -1915,11 +2000,13 @@ class PlaybackManager private constructor(private val context: Context) {
             WaveEqualizer.attachAudioSession(primaryPlayerInstance.audioSessionId)
             onPlayerSwapped?.invoke(primaryPlayerInstance)
 
+            val swappedPos = primaryPlayerInstance.currentPosition.coerceAtLeast(0L)
+            _positionFlow.value = swappedPos
             _state.update {
                 it.copy(
                     currentTrack = nextTrack,
                     queueIndex = nextIndex,
-                    positionMs = primaryPlayerInstance.currentPosition.coerceAtLeast(0L),
+                    positionMs = swappedPos,
                     durationMs = primaryPlayerInstance.duration.coerceAtLeast(0L),
                     isPlaying = primaryPlayerInstance.isPlaying,
                     isBuffering = false,
@@ -2138,6 +2225,8 @@ class PlaybackManager private constructor(private val context: Context) {
             }
         }
 
+        _positionFlow.value = initialPositionMs.coerceAtLeast(0L)
+        lastQueueSavedPosMs = initialPositionMs.coerceAtLeast(0L)
         _state.update {
             it.copy(
                 currentTrack = track,
@@ -2190,7 +2279,9 @@ class PlaybackManager private constructor(private val context: Context) {
             return
         }
 
-        wakeLockHelper.acquireTransitionLock(45_000L)
+        val initialLocal = track.videoId.startsWith("content://") || track.videoId.startsWith("file://")
+        currentTrackIsLocalOrCached = initialLocal
+        wakeLockHelper.acquireTransitionLock(45_000L, holdWifiLock = !initialLocal)
         resolveJob?.cancel()
         resolveJob = scope.launch {
             val videoId = track.videoId
@@ -2204,6 +2295,7 @@ class PlaybackManager private constructor(private val context: Context) {
             val downloadedPath = localDb.getDownloadPathSync(track.id) ?: localDb.getDownloadPathSync(track.videoId)
             val isLocalMedia = track.videoId.startsWith("content://") || track.videoId.startsWith("file://")
             val isDownloadedValid = downloadedPath != null && File(downloadedPath).let { it.exists() && it.length() > 0L }
+            currentTrackIsLocalOrCached = isLocalMedia || isDownloadedValid
 
             val resolvedEntry = when {
                 isLocalMedia -> ResolvedStreamEntry(track.videoId, null)
@@ -2215,7 +2307,7 @@ class PlaybackManager private constructor(private val context: Context) {
                     var resolved = resolveAndCacheStream(videoId, track)
                     if (resolved == null) {
                         AppLogger.w("First resolution attempt failed for $videoId (${currentPlaybackQualityTag()}), retrying with wake lock...")
-                        wakeLockHelper.acquireTransitionLock(30_000L)
+                        wakeLockHelper.acquireTransitionLock(30_000L, holdWifiLock = true)
                         delay(400)
                         resolved = resolveAndCacheStream(videoId, track)
                     }
@@ -2223,6 +2315,9 @@ class PlaybackManager private constructor(private val context: Context) {
                 }
             }
             val streamUrl = resolvedEntry?.url
+            if (streamUrl != null && (streamUrl.startsWith("file://") || streamUrl.startsWith("content://"))) {
+                currentTrackIsLocalOrCached = true
+            }
 
             if (streamUrl != null) {
                 _state.update { it.copy(activeSourceLabel = resolvedEntry.sourceLabel) }
@@ -2264,7 +2359,7 @@ class PlaybackManager private constructor(private val context: Context) {
                 }
                 if (effectiveResumeMs > 0L) {
                     primaryPlayerInstance.seekTo(effectiveResumeMs)
-                    _state.update { it.copy(positionMs = effectiveResumeMs) }
+                    publishPosition(effectiveResumeMs, syncState = true)
                 }
                 primaryPlayerInstance.play()
                 AppLogger.i("â–¶ ExoPlayer.prepare() and play() called successfully")
@@ -2365,7 +2460,7 @@ class PlaybackManager private constructor(private val context: Context) {
 
         if (castManager.castState.value.isCasting) {
             castManager.seekTo(positionMs)
-            _state.update { it.copy(positionMs = positionMs.coerceAtLeast(0L)) }
+            publishPosition(positionMs, syncState = true)
             savePersistentQueuePosition(positionMs)
             return
         }
@@ -2373,13 +2468,14 @@ class PlaybackManager private constructor(private val context: Context) {
         if (waveConnectManager.activeRemotePeer.value != null) {
             val clamped = positionMs.coerceAtLeast(0L)
             waveConnectManager.sendRemoteControl("seek", positionMs = clamped)
-            _state.update { it.copy(positionMs = clamped) }
+            publishPosition(clamped, syncState = true)
             return
         }
 
-        player.seekTo(positionMs.coerceAtLeast(0L))
-        _state.update { it.copy(positionMs = positionMs) }
-        savePersistentQueuePosition(positionMs)
+        val clampedSeek = positionMs.coerceAtLeast(0L)
+        player.seekTo(clampedSeek)
+        publishPosition(clampedSeek, syncState = true)
+        savePersistentQueuePosition(clampedSeek)
         if (!isRemoteSync) {
             sync?.onLocalSeek(positionMs)
         }
@@ -2461,7 +2557,7 @@ class PlaybackManager private constructor(private val context: Context) {
 
         val activePosMs = when {
             castManager.castState.value.isCasting -> castManager.castState.value.positionMs
-            waveConnectManager.activeRemotePeer.value != null -> _state.value.positionMs
+            waveConnectManager.activeRemotePeer.value != null -> _positionFlow.value
             else -> player.currentPosition
         }
         if (activePosMs > 3000) {
@@ -2910,7 +3006,7 @@ class PlaybackManager private constructor(private val context: Context) {
         isSleepTimerFading = false
         val currentState = _state.value
         val remainingTrackMs = if (currentState.durationMs > 0L) {
-            (currentState.durationMs - currentState.positionMs).coerceAtLeast(0L)
+            (currentState.durationMs - _positionFlow.value).coerceAtLeast(0L)
         } else {
             0L
         }
@@ -2942,8 +3038,11 @@ class PlaybackManager private constructor(private val context: Context) {
         val currentSleep = _state.value.sleepTimer
         if (!currentSleep.isActive || !currentSleep.pauseWhenSongEnds) return
         val remainingTrackMs = if (duration > 0L) (duration - currentPos).coerceAtLeast(0L) else 0L
-        _state.update {
-            it.copy(sleepTimer = it.sleepTimer.copy(remainingMs = remainingTrackMs))
+        val quantizedRemainingMs = (remainingTrackMs / 1000L) * 1000L
+        if (currentSleep.remainingMs != quantizedRemainingMs) {
+            _state.update {
+                it.copy(sleepTimer = it.sleepTimer.copy(remainingMs = quantizedRemainingMs))
+            }
         }
         if (SleepTimerMath.shouldStartEndOfTrackFade(
                 durationMs = duration,
@@ -3205,7 +3304,7 @@ class PlaybackManager private constructor(private val context: Context) {
             try {
                 val q = _state.value.queue
                 val qIdx = _state.value.queueIndex
-                val pos = _state.value.positionMs
+                val pos = _positionFlow.value
                 val qTitle = _state.value.queueTitle ?: ""
                 val isRadio = _state.value.isRadioActive
 
@@ -3292,6 +3391,8 @@ class PlaybackManager private constructor(private val context: Context) {
                     } else {
                         currentQueueProvider = ListQueue(restoredList, savedTitle ?: "Queue")
                     }
+                    _positionFlow.value = savedPos
+                    lastQueueSavedPosMs = savedPos
                     _state.update {
                         it.copy(
                             queue = restoredList,
@@ -3712,6 +3813,7 @@ class PlaybackManager private constructor(private val context: Context) {
         val idx = currentState.queue.indexOfFirst { it.id == trackId }
         if (idx < 0) return
         val selected = currentState.queue[idx]
+        _positionFlow.value = 0L
         _state.update {
             it.copy(
                 currentTrack = selected,
@@ -3743,7 +3845,7 @@ class PlaybackManager private constructor(private val context: Context) {
                     platform = "android",
                     playing = cur.isPlaying,
                     volume = runCatching { primaryPlayerInstance.volume }.getOrDefault(1f),
-                    positionMs = cur.positionMs,
+                    positionMs = _positionFlow.value,
                     durationMs = cur.durationMs,
                     current = cur.currentTrack?.let(WaveConnectMapper::trackToDto),
                     queue = qDtos,
@@ -3823,6 +3925,7 @@ class PlaybackManager private constructor(private val context: Context) {
             waveConnectManager.remoteState.collect { st ->
                 val peer = waveConnectManager.activeRemotePeer.value ?: return@collect
                 if (st == null) return@collect
+                _positionFlow.value = st.positionMs.coerceAtLeast(0L)
                 _state.update { cur ->
                     val mappedQueue = st.queue.map(WaveConnectMapper::dtoToTrack)
                     cur.copy(

@@ -2,20 +2,24 @@ package com.uta.wave
 
 import android.Manifest
 import android.app.UiModeManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.os.PowerManager
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -89,14 +93,38 @@ class MainActivity : ComponentActivity() {
         setContent {
             val userPrefs = remember { UserPreferences.getInstance(applicationContext) }
             val settings by userPrefs.settingsFlow.collectAsState()
+            val powerManager = remember { getSystemService(Context.POWER_SERVICE) as? PowerManager }
+            var isPowerSaveMode by remember {
+                mutableStateOf(powerManager?.isPowerSaveMode == true)
+            }
 
-            // High Refresh Rate Display Controller (1:1 with EchoMusic)
-            LaunchedEffect(settings.enableHighRefreshRate) {
+            DisposableEffect(powerManager) {
+                val receiver = object : BroadcastReceiver() {
+                    override fun onReceive(context: Context?, intent: Intent?) {
+                        isPowerSaveMode = powerManager?.isPowerSaveMode == true
+                    }
+                }
+                val filter = IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+                ContextCompat.registerReceiver(
+                    this@MainActivity,
+                    receiver,
+                    filter,
+                    ContextCompat.RECEIVER_NOT_EXPORTED
+                )
+                onDispose {
+                    runCatching { unregisterReceiver(receiver) }
+                }
+            }
+
+            val allowHighRefreshRate = settings.enableHighRefreshRate && !isPowerSaveMode
+
+            // High Refresh Rate Display Controller (respects OS Power Save Mode)
+            LaunchedEffect(allowHighRefreshRate) {
                 try {
                     val window = this@MainActivity.window
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                         val layoutParams = window.attributes
-                        if (settings.enableHighRefreshRate) {
+                        if (allowHighRefreshRate) {
                             // 0 allows the window to run at peak device refresh rate (90Hz / 120Hz / 144Hz)
                             layoutParams.preferredDisplayModeId = 0
                         } else {
@@ -113,7 +141,7 @@ class MainActivity : ComponentActivity() {
                         window.attributes = layoutParams
                     } else {
                         val params = window.attributes
-                        if (settings.enableHighRefreshRate) {
+                        if (allowHighRefreshRate) {
                             params.preferredRefreshRate = 0f
                         } else {
                             params.preferredRefreshRate = 60f
@@ -223,12 +251,12 @@ class MainActivity : ComponentActivity() {
                 return true
             }
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                val cur = pm.state.value.positionMs
+                val cur = pm.positionFlow.value
                 pm.seekTo((cur + 10_000L).coerceAtMost(pm.state.value.durationMs.coerceAtLeast(cur + 10_000L)))
                 return true
             }
             KeyEvent.KEYCODE_MEDIA_REWIND -> {
-                val cur = pm.state.value.positionMs
+                val cur = pm.positionFlow.value
                 pm.seekTo((cur - 10_000L).coerceAtLeast(0L))
                 return true
             }

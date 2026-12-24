@@ -102,7 +102,7 @@ fun ThemeScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = "Display & Monochrome",
+                        text = "Display & OLED Monochrome",
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleLarge
                     )
@@ -166,7 +166,7 @@ fun ThemeScreen(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Dark Monochrome (Permanent)",
+                                text = "Dark OLED Monochrome (Permanent)",
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 15.sp
@@ -175,7 +175,7 @@ fun ThemeScreen(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Locked across the entire app for a dark, distraction-free monochrome experience.",
+                                text = "Locked across the entire app on true #000000 OLED black with crisp monochrome accents.",
                                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

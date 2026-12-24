@@ -150,10 +150,18 @@ fun MiniPlayerBackgroundLayer(
     style: String,
     artworkUrl: String?,
     modifier: Modifier = Modifier,
-    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(28.dp)
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(28.dp),
+    isPlaying: Boolean = true,
+    isVisible: Boolean = true
 ) {
     val context = LocalContext.current
     val paletteColors = rememberMiniPlayerPalette(artworkUrl)
+    val reduceMotion = com.uta.wave.ui.theme.rememberReduceMotion()
+    val runAnimatedBg = com.uta.wave.ui.theme.MotionPolicy.shouldRunDecorativeAnimation(
+        isPlaying = isPlaying,
+        isVisible = isVisible,
+        animatorScaleEnabled = !reduceMotion
+    )
 
     Box(
         modifier = modifier.clip(shape)
@@ -185,16 +193,21 @@ fun MiniPlayerBackgroundLayer(
             }
 
             "GLOW_ANIMATED" -> {
-                val infiniteTransition = rememberInfiniteTransition(label = "MiniPlayerGlow")
-                val progress by infiniteTransition.animateFloat(
-                    initialValue = 0f,
-                    targetValue = 1f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(durationMillis = 20000, easing = LinearEasing),
-                        repeatMode = RepeatMode.Restart
-                    ),
-                    label = "GlowProgress"
-                )
+                val progress = if (runAnimatedBg) {
+                    val infiniteTransition = rememberInfiniteTransition(label = "MiniPlayerGlow")
+                    val animated by infiniteTransition.animateFloat(
+                        initialValue = 0f,
+                        targetValue = 1f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(durationMillis = 20000, easing = LinearEasing),
+                            repeatMode = RepeatMode.Restart
+                        ),
+                        label = "GlowProgress"
+                    )
+                    animated
+                } else {
+                    0f
+                }
 
                 val colors = if (paletteColors.isNotEmpty()) {
                     paletteColors
@@ -234,7 +247,7 @@ fun MiniPlayerBackgroundLayer(
                                 radius = width * 1.0f
                             )
 
-                            drawRect(Color(0xFF0D0D0D))
+                            drawRect(Color.Black)
                             drawRect(b1)
                             drawRect(b2)
                             drawRect(Color.Black.copy(alpha = 0.25f))
@@ -243,16 +256,21 @@ fun MiniPlayerBackgroundLayer(
             }
 
             "LIVE_MESH" -> {
-                val infiniteTransition = rememberInfiniteTransition(label = "MiniPlayerLiveMesh")
-                val rotation by infiniteTransition.animateFloat(
-                    initialValue = 0f,
-                    targetValue = 360f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(durationMillis = 60000, easing = LinearEasing),
-                        repeatMode = RepeatMode.Restart
-                    ),
-                    label = "LiveMeshRotation"
-                )
+                val rotation = if (runAnimatedBg) {
+                    val infiniteTransition = rememberInfiniteTransition(label = "MiniPlayerLiveMesh")
+                    val animated by infiniteTransition.animateFloat(
+                        initialValue = 0f,
+                        targetValue = 360f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(durationMillis = 60000, easing = LinearEasing),
+                            repeatMode = RepeatMode.Restart
+                        ),
+                        label = "LiveMeshRotation"
+                    )
+                    animated
+                } else {
+                    0f
+                }
 
                 Box(
                     modifier = Modifier
@@ -301,7 +319,8 @@ fun MiniPlayer(
     onNext: () -> Unit,
     onPrevious: () -> Unit = {},
     onOpenDiagnostics: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isVisible: Boolean = true
 ) {
     val track = playerState.currentTrack ?: return
     val context = LocalContext.current
@@ -312,7 +331,7 @@ fun MiniPlayer(
     val glassConfig = LocalGlassEffectConfig.current
     val miniPlayerBackground = settings.miniplayerBackgroundStyle
     val isGlassSelected = miniPlayerBackground == "LIQUID_GLASS" || glassConfig.isEnabledFor(GlassComponent.MINI_PLAYER)
-    val useGlass = isGlassSelected && isGlassSupported() && !isPureBlack
+    val useGlass = isGlassSelected && isGlassSupported()
     val isDynamicBackground = !useGlass && miniPlayerBackground in listOf("BLUR", "GLOW_ANIMATED", "LIVE_MESH", "ACRYLIC_BLUR")
 
     val adaptiveTextColor =
@@ -348,17 +367,28 @@ fun MiniPlayer(
         else -> TextSecondary
     }
 
-    // Infinite rotation for the vinyl disk when playing
-    val infiniteTransition = rememberInfiniteTransition(label = "VinylSpin")
-    val rotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 8000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "DiskRotation"
+    // Infinite rotation for the vinyl disk only while playing & motion allowed
+    val reduceMotion = com.uta.wave.ui.theme.rememberReduceMotion()
+    val runSpin = com.uta.wave.ui.theme.MotionPolicy.shouldRunDecorativeAnimation(
+        isPlaying = playerState.isPlaying,
+        isVisible = isVisible,
+        animatorScaleEnabled = !reduceMotion
     )
+    val rotation = if (runSpin) {
+        val infiniteTransition = rememberInfiniteTransition(label = "VinylSpin")
+        val animated by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 8000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "DiskRotation"
+        )
+        animated
+    } else {
+        0f
+    }
 
 
     AnimatedVisibility(
@@ -391,7 +421,7 @@ fun MiniPlayer(
                 .background(
                     when {
                         isPureBlack -> Brush.linearGradient(listOf(Color.Black, Color.Black))
-                        isDynamicBackground -> Brush.linearGradient(listOf(Color(0xFF0D0D0D), Color(0xFF0D0D0D)))
+                        isDynamicBackground -> Brush.linearGradient(listOf(Color.Black, Color.Black))
                         else -> Brush.verticalGradient(
                             colors = listOf(
                                 Color(0xD91A1A1A),
@@ -440,7 +470,9 @@ fun MiniPlayer(
                     style = miniPlayerBackground,
                     artworkUrl = track.artworkUrl,
                     modifier = Modifier.matchParentSize(),
-                    shape = RoundedCornerShape(28.dp)
+                    shape = RoundedCornerShape(28.dp),
+                    isPlaying = playerState.isPlaying,
+                    isVisible = isVisible
                 )
             }
 
@@ -600,81 +632,109 @@ fun MiniPlayer(
                     }
                 }
 
-                // Progress track at bottom edge of pill
-                val progress = if (playerState.durationMs > 0) {
-                    (playerState.positionMs.toFloat() / playerState.durationMs.toFloat()).coerceIn(0f, 1f)
-                } else 0f
-
-                val progressStyle = settings.miniplayerProgressStyle
-                if (progressStyle != "HIDDEN") {
-                    val trackHeight = if (progressStyle == "WAVE") 3.dp else 2.dp
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(trackHeight)
-                            .background(Color.White.copy(alpha = 0.08f))
-                    ) {
-                        val progressBrush = when {
-                            progressStyle == "NEON_TRACK" -> Brush.horizontalGradient(
-                                colors = listOf(ElectricViolet, BlushRose)
-                            )
-                            useGlass -> Brush.horizontalGradient(
-                                colors = listOf(adaptiveTextColor, adaptiveTextColor.copy(alpha = 0.35f))
-                            )
-                            isDynamicBackground -> Brush.horizontalGradient(
-                                colors = listOf(Color.White, Color.White.copy(alpha = 0.45f))
-                            )
-                            else -> Brush.horizontalGradient(
-                                colors = listOf(BlushRose, ElectricViolet)
-                            )
-                        }
-
-                        if (progressStyle == "WAVE" && playerState.isPlaying) {
-                            // Animated mini waveform track
-                            val wavePhase by infiniteTransition.animateFloat(
-                                initialValue = 0f,
-                                targetValue = (2 * Math.PI).toFloat(),
-                                animationSpec = infiniteRepeatable(
-                                    animation = tween(1200, easing = LinearEasing),
-                                    repeatMode = RepeatMode.Restart
-                                ),
-                                label = "MiniWaveProgress"
-                            )
-                            val accentClr = if (useGlass) adaptiveTextColor else BlushRose
-                            androidx.compose.foundation.Canvas(
-                                modifier = Modifier
-                                    .fillMaxWidth(fraction = progress)
-                                    .height(trackHeight)
-                            ) {
-                                val w = size.width
-                                val h = size.height
-                                val midY = h / 2f
-                                val path = androidx.compose.ui.graphics.Path()
-                                val step = 4f
-                                var x = 0f
-                                path.moveTo(0f, midY)
-                                while (x <= w) {
-                                    val y = midY + kotlin.math.sin(x * 0.15f + wavePhase) * (h * 0.4f)
-                                    path.lineTo(x, y)
-                                    x += step
-                                }
-                                drawPath(
-                                    path = path,
-                                    color = accentClr,
-                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.5f)
-                                )
-                            }
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(fraction = progress)
-                                    .height(trackHeight)
-                                    .background(progressBrush)
-                            )
-                        }
-                    }
-                }
+                // Isolated progress track collecting positionFlow directly (avoids recomposing MiniPlayer)
+                MiniPlayerProgressTrack(
+                    durationMs = playerState.durationMs,
+                    isPlaying = playerState.isPlaying && isVisible,
+                    progressStyle = settings.miniplayerProgressStyle,
+                    useGlass = useGlass,
+                    isDynamicBackground = isDynamicBackground,
+                    adaptiveTextColor = adaptiveTextColor,
+                    reduceMotion = reduceMotion
+                )
             }
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayerProgressTrack(
+    durationMs: Long,
+    isPlaying: Boolean,
+    progressStyle: String,
+    useGlass: Boolean,
+    isDynamicBackground: Boolean,
+    adaptiveTextColor: Color,
+    reduceMotion: Boolean
+) {
+    if (progressStyle == "HIDDEN") return
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val positionMs by remember(context) {
+        com.uta.wave.player.PlaybackManager.getInstance(context).positionFlow
+    }.collectAsState()
+    val progress = if (durationMs > 0L) {
+        (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+
+    val trackHeight = if (progressStyle == "WAVE") 3.dp else 2.dp
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(trackHeight)
+            .background(Color.White.copy(alpha = 0.08f))
+    ) {
+        val progressBrush = when {
+            progressStyle == "NEON_TRACK" -> Brush.horizontalGradient(
+                colors = listOf(ElectricViolet, BlushRose)
+            )
+            useGlass -> Brush.horizontalGradient(
+                colors = listOf(adaptiveTextColor, adaptiveTextColor.copy(alpha = 0.35f))
+            )
+            isDynamicBackground -> Brush.horizontalGradient(
+                colors = listOf(Color.White, Color.White.copy(alpha = 0.45f))
+            )
+            else -> Brush.horizontalGradient(
+                colors = listOf(BlushRose, ElectricViolet)
+            )
+        }
+
+        val runWave = com.uta.wave.ui.theme.MotionPolicy.shouldRunDecorativeAnimation(
+            isPlaying = progressStyle == "WAVE" && isPlaying,
+            animatorScaleEnabled = !reduceMotion
+        )
+        if (runWave) {
+            // Animated mini waveform track
+            val infiniteTransition = rememberInfiniteTransition(label = "MiniWaveTransition")
+            val wavePhase by infiniteTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = (2 * Math.PI).toFloat(),
+                animationSpec = infiniteRepeatable(
+                    animation = tween(1200, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "MiniWaveProgress"
+            )
+            val accentClr = if (useGlass) adaptiveTextColor else BlushRose
+            androidx.compose.foundation.Canvas(
+                modifier = Modifier
+                    .fillMaxWidth(fraction = progress)
+                    .height(trackHeight)
+            ) {
+                val w = size.width
+                val h = size.height
+                val midY = h / 2f
+                val path = androidx.compose.ui.graphics.Path()
+                val step = 4f
+                var x = 0f
+                path.moveTo(0f, midY)
+                while (x <= w) {
+                    val y = midY + kotlin.math.sin(x * 0.15f + wavePhase) * (h * 0.4f)
+                    path.lineTo(x, y)
+                    x += step
+                }
+                drawPath(
+                    path = path,
+                    color = accentClr,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.5f)
+                )
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction = progress)
+                    .height(trackHeight)
+                    .background(progressBrush)
+            )
         }
     }
 }

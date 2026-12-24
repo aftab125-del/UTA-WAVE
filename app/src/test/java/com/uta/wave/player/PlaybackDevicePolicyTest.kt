@@ -153,6 +153,96 @@ class PlaybackDevicePolicyTest {
         assertFalse(BackgroundPlaybackPolicy.canHandleExternalMediaButton(hasCurrentTrack = false, queueNotEmpty = false))
     }
 
+    @Test
+    fun backgroundPlaybackPolicy_scalesProgressDelayByVisibilityScreenAndTransitions() {
+        assertEquals(
+            BackgroundPlaybackPolicy.PROGRESS_TICK_FOREGROUND_MS,
+            BackgroundPlaybackPolicy.resolveProgressTickDelayMs(
+                isPlaying = true,
+                isUiForeground = true,
+                isScreenInteractive = true
+            )
+        )
+        assertEquals(
+            BackgroundPlaybackPolicy.PROGRESS_TICK_BACKGROUND_MS,
+            BackgroundPlaybackPolicy.resolveProgressTickDelayMs(
+                isPlaying = true,
+                isUiForeground = false,
+                isScreenInteractive = true
+            )
+        )
+        assertEquals(
+            BackgroundPlaybackPolicy.PROGRESS_TICK_BACKGROUND_MS,
+            BackgroundPlaybackPolicy.resolveProgressTickDelayMs(
+                isPlaying = true,
+                isUiForeground = true,
+                isScreenInteractive = false
+            )
+        )
+        assertEquals(
+            BackgroundPlaybackPolicy.PROGRESS_TICK_TRANSITION_MS,
+            BackgroundPlaybackPolicy.resolveProgressTickDelayMs(
+                isPlaying = true,
+                isUiForeground = false,
+                isScreenInteractive = false,
+                isCrossfadeTransitionImminent = true
+            )
+        )
+        assertEquals(
+            BackgroundPlaybackPolicy.PROGRESS_TICK_TRANSITION_MS,
+            BackgroundPlaybackPolicy.resolveProgressTickDelayMs(
+                isPlaying = true,
+                isUiForeground = false,
+                isScreenInteractive = false,
+                isSleepFadeActive = true
+            )
+        )
+    }
+
+    @Test
+    fun backgroundPlaybackPolicy_releasesWifiLockForLocalOrCachedTracksAndIdlePlayer() {
+        assertFalse(
+            BackgroundPlaybackPolicy.shouldAcquireWifiLock(
+                isPlaying = true,
+                isResolving = false,
+                isBuffering = false,
+                isLocalOrCached = true
+            )
+        )
+        assertTrue(
+            BackgroundPlaybackPolicy.shouldAcquireWifiLock(
+                isPlaying = true,
+                isResolving = false,
+                isBuffering = false,
+                isLocalOrCached = false
+            )
+        )
+        assertTrue(
+            BackgroundPlaybackPolicy.shouldAcquireWifiLock(
+                isPlaying = false,
+                isResolving = true,
+                isBuffering = false,
+                isLocalOrCached = false
+            )
+        )
+        assertTrue(
+            BackgroundPlaybackPolicy.shouldAcquireWifiLock(
+                isPlaying = false,
+                isResolving = false,
+                isBuffering = true,
+                isLocalOrCached = false
+            )
+        )
+        assertFalse(
+            BackgroundPlaybackPolicy.shouldAcquireWifiLock(
+                isPlaying = false,
+                isResolving = false,
+                isBuffering = false,
+                isLocalOrCached = false
+            )
+        )
+    }
+
     private fun assertEqualsOne(actual: Int) {
         if (actual != 1) {
             throw AssertionError("Expected 1 callback, got $actual")

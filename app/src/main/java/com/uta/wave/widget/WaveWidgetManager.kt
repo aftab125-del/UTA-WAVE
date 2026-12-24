@@ -193,7 +193,7 @@ class WaveWidgetManager private constructor(context: Context) {
             isPlaying = state.isPlaying,
             isLiked = isLiked,
             durationMs = state.durationMs,
-            positionMs = state.positionMs,
+            positionMs = pm.positionFlow.value,
             isShuffle = state.isShuffle,
             repeatMode = repeatInt,
             queueItems = WidgetPolicy.buildWidgetQueueItems(state.queue, state.queueIndex),

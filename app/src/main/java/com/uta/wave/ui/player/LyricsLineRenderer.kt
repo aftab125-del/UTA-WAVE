@@ -98,18 +98,19 @@ fun LyricsLineRenderer(
     // Relative elapsed time inside this line
     val lineRelTime = (currentPositionMs - line.timestampMs).coerceAtLeast(0L)
 
-    // Dynamic blur calculation (Apple Music distance blur vs Standard blur)
-    val blurRadius = when {
-        !isSynced -> 0.dp
+    // Dynamic blur calculation quantized to 2dp steps so RenderEffect shaders are reused cleanly
+    val rawBlurDp = when {
+        !isSynced -> 0f
         appleMusicBlur -> when (distanceFromCurrent) {
-            0 -> 0.dp
-            1 -> 2.5.dp
-            2 -> 4.5.dp
-            else -> 7.dp
+            0 -> 0f
+            1 -> 2f
+            2 -> 4f
+            else -> 6f
         }
-        standardBlur && !isActive -> 3.5.dp
-        else -> 0.dp
+        standardBlur && !isActive -> 4f
+        else -> 0f
     }
+    val blurRadius = com.uta.wave.ui.theme.MotionPolicy.quantizeBlurDp(rawBlurDp, stepDp = 2f, maxDp = 8f).dp
 
     // Dynamic alpha by distance (slightly softer for background vocals)
     val baseTargetAlpha = when {

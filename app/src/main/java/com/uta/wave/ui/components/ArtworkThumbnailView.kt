@@ -71,33 +71,45 @@ fun ArtworkThumbnailView(
     cornerRadius: Dp = 26.dp,
     contentScale: ContentScale = ContentScale.Crop,
     onSeekBackward: (() -> Unit)? = null,
-    onSeekForward: (() -> Unit)? = null
+    onSeekForward: (() -> Unit)? = null,
+    allowYouTubeMvFallback: Boolean = true
 ) {
     val context = LocalContext.current
     val layoutDirection = LocalLayoutDirection.current
 
-    // Rotation Transition (20s turntable spin)
-    val infiniteTransition = rememberInfiniteTransition(label = "VinylSpinTransition")
-    val rotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = if (isRotatingEnabled && isPlaying) 360f else 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(20000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "VinylSpinAngle"
+    // Rotation Transition (20s turntable spin, gated when paused or reduced motion)
+    val reduceMotion = com.uta.wave.ui.theme.rememberReduceMotion()
+    val runSpin = com.uta.wave.ui.theme.MotionPolicy.shouldRunDecorativeAnimation(
+        isPlaying = isPlaying && isRotatingEnabled,
+        animatorScaleEnabled = !reduceMotion
     )
+    val rotation = if (runSpin) {
+        val infiniteTransition = rememberInfiniteTransition(label = "VinylSpinTransition")
+        val animated by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(20000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "VinylSpinAngle"
+        )
+        animated
+    } else {
+        0f
+    }
 
     // Canvas artwork video state (precedence: rotating thumbnail disables canvas)
     var canvasArtwork by remember(songId) { mutableStateOf<CanvasArtwork?>(null) }
-    LaunchedEffect(songId, isCanvasEnabled, isRotatingEnabled) {
+    LaunchedEffect(songId, isCanvasEnabled, isRotatingEnabled, allowYouTubeMvFallback) {
         if (isCanvasEnabled && !isRotatingEnabled) {
             canvasArtwork = CanvasArtworkProvider.getCanvas(
                 context = context,
                 mediaId = songId,
                 title = title,
                 artist = artist,
-                album = album
+                album = album,
+                allowYouTubeMvFallback = allowYouTubeMvFallback
             )
         } else {
             canvasArtwork = null
@@ -182,7 +194,11 @@ fun ArtworkThumbnailView(
         ) {
             // Layer 1: Static artwork image
             AsyncImage(
-                model = artworkUrl,
+                model = coil.request.ImageRequest.Builder(context)
+                    .data(artworkUrl)
+                    .size(600, 600)
+                    .crossfade(160)
+                    .build(),
                 contentDescription = title,
                 contentScale = contentScale,
                 modifier = Modifier.fillMaxSize()
@@ -207,7 +223,7 @@ fun ArtworkThumbnailView(
                         .size(32.dp)
                         .align(Alignment.Center)
                         .clip(CircleShape)
-                        .background(Color(0xFF0D0D0D))
+                        .background(Color.Black)
                         .border(1.5.dp, Color.White.copy(alpha = 0.45f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {

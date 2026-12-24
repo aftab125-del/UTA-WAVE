@@ -2,19 +2,24 @@ package com.uta.wave.ui
 
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,8 +51,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.uta.wave.ui.theme.SoftViolet
 import com.uta.wave.data.preferences.UserPreferences
 import com.uta.wave.ui.components.GlassEffectConfig
@@ -68,6 +77,7 @@ import com.uta.wave.ui.components.AppUpdateDialog
 import com.uta.wave.ui.components.DiagnosticSheet
 import com.uta.wave.ui.components.DockedBottomNavBar
 import com.uta.wave.ui.components.FloatingNavBar
+import com.uta.wave.ui.components.HomeTopFloatingBar
 import com.uta.wave.ui.components.MiniPlayer
 import com.uta.wave.ui.explore.ChartsScreen
 import com.uta.wave.ui.explore.HomeScreen
@@ -168,6 +178,28 @@ fun WaveApp(
             )
         }
         drawContent()
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, context) {
+        val connectManager = com.uta.wave.connect.WaveConnectManager.getInstance(context)
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> {
+                    playbackManager.onUiForegroundChanged(true)
+                    connectManager.setForegroundDiscoveryActive(true)
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    playbackManager.onUiForegroundChanged(false)
+                    connectManager.setForegroundDiscoveryActive(false)
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -417,6 +449,54 @@ fun WaveApp(
         // Absorb back events during initial 2s splash drop
     }
 
+    val reduceMotion = com.uta.wave.ui.theme.rememberReduceMotion()
+    val verticalSheetEnter = remember(reduceMotion) {
+        if (reduceMotion) {
+            fadeIn(tween(140))
+        } else {
+            slideInVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                ),
+                initialOffsetY = { it }
+            ) + fadeIn(tween(160))
+        }
+    }
+    val verticalSheetExit = remember(reduceMotion) {
+        if (reduceMotion) {
+            fadeOut(tween(120))
+        } else {
+            slideOutVertically(
+                animationSpec = tween(220),
+                targetOffsetY = { it }
+            ) + fadeOut(tween(180))
+        }
+    }
+    val horizontalSheetEnter = remember(reduceMotion) {
+        if (reduceMotion) {
+            fadeIn(tween(140))
+        } else {
+            slideInHorizontally(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                ),
+                initialOffsetX = { it }
+            ) + fadeIn(tween(160))
+        }
+    }
+    val horizontalSheetExit = remember(reduceMotion) {
+        if (reduceMotion) {
+            fadeOut(tween(120))
+        } else {
+            slideOutHorizontally(
+                animationSpec = tween(200),
+                targetOffsetX = { it }
+            ) + fadeOut(tween(180))
+        }
+    }
+
     CompositionLocalProvider(
         LocalAppBackdrop provides appBackdrop,
         LocalGlassEffectConfig provides glassConfig
@@ -436,7 +516,21 @@ fun WaveApp(
                         .fillMaxSize()
                         .layerBackdrop(appBackdrop)
                 ) {
-                    when (selectedTab) {
+                    AnimatedContent(
+                        targetState = selectedTab,
+                        transitionSpec = {
+                            if (reduceMotion) {
+                                fadeIn(tween(120)) togetherWith fadeOut(tween(120))
+                            } else {
+                                (fadeIn(tween(180)) + scaleIn(
+                                    initialScale = 0.985f,
+                                    animationSpec = tween(180)
+                                )).togetherWith(fadeOut(tween(140)))
+                            }
+                        },
+                        label = "MainTabTransition"
+                    ) { activeTab ->
+                        when (activeTab) {
                         0 -> HomeScreen(
                     currentTrackId = currentTrack?.id,
                     isPlaying = playerState.isPlaying,
@@ -445,12 +539,6 @@ fun WaveApp(
                     onPlayTrack = { track, queue -> playbackManager.playTrack(track, queue) },
                     onToggleFavorite = { track ->
                         scope.launch { localDatabase.toggleFavorite(track) }
-                    },
-                    onNavigateToCharts = {
-                        isChartsOpen = true
-                    },
-                    onOpenMusicFlow = {
-                        isMusicFlowOpen = true
                     },
                     onOpenPodcasts = {
                         isPodcastsOpen = true
@@ -467,10 +555,7 @@ fun WaveApp(
                     onOpenAlbum = { albumId ->
                         viewingAlbumId = albumId
                     },
-                    onOpenDiagnostics = { showDiagnostics = true },
-                    onOpenAccount = { isAccountScreenOpen = true },
-                    onOpenListeningSummary = { isListeningSummaryOpen = true },
-                    onOpenSettings = { isSettingsOpen = true }
+                    onOpenDiagnostics = { showDiagnostics = true }
                 )
                 1 -> RecognizeMusicScreen(
                     currentTrackId = currentTrack?.id,
@@ -528,17 +613,51 @@ fun WaveApp(
                     initialQuery = pendingSearchQuery,
                     onInitialQueryConsumed = { pendingSearchQuery = null }
                 )
-            }
-        }
+                        }
+                    }
+                }
 
             val miniPlayerVisible = currentTrack != null && (!settings.useFloatingNavBar || !isBottomBarCollapsed)
             val miniPlayerBottomPad = if (settings.useFloatingNavBar) 76.dp else 72.dp
 
+            // 0. Floating Liquid Top Bar on Home tab (Profile, Time Listened, Settings)
+            AnimatedVisibility(
+                visible = selectedTab == 0,
+                enter = fadeIn(tween(220)),
+                exit = fadeOut(tween(180)),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+            ) {
+                HomeTopFloatingBar(
+                    onOpenAccount = { isAccountScreenOpen = true },
+                    onOpenListeningSummary = { isListeningSummaryOpen = true },
+                    onOpenSettings = { isSettingsOpen = true }
+                )
+            }
+
             // 1. Floating Capsule MiniPlayer (Docks directly above the navigation bar)
             AnimatedVisibility(
                 visible = miniPlayerVisible,
-                enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(),
+                enter = if (reduceMotion) {
+                    fadeIn(tween(120))
+                } else {
+                    slideInVertically(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        ),
+                        initialOffsetY = { it / 2 }
+                    ) + fadeIn(tween(160))
+                },
+                exit = if (reduceMotion) {
+                    fadeOut(tween(100))
+                } else {
+                    slideOutVertically(
+                        animationSpec = tween(180),
+                        targetOffsetY = { it / 2 }
+                    ) + fadeOut(tween(150))
+                },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = miniPlayerBottomPad)
@@ -550,7 +669,8 @@ fun WaveApp(
                     onTogglePlayPause = { playbackManager.togglePlayPause() },
                     onNext = { playbackManager.next() },
                     onPrevious = { playbackManager.previous() },
-                    onOpenDiagnostics = { showDiagnostics = true }
+                    onOpenDiagnostics = { showDiagnostics = true },
+                    isVisible = !isPlayerExpanded
                 )
             }
 
@@ -584,8 +704,8 @@ fun WaveApp(
     // Fullscreen Player Sheet
     AnimatedVisibility(
         visible = isPlayerExpanded,
-        enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-        exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+        enter = verticalSheetEnter,
+        exit = verticalSheetExit
     ) {
         FullscreenPlayerSheet(
             playerState = playerState,
@@ -642,8 +762,8 @@ fun WaveApp(
     // Ambient Mode Cinematic Screen Layer
     AnimatedVisibility(
         visible = isAmbientModeActive && currentTrack != null,
-        enter = fadeIn(tween(350)),
-        exit = fadeOut(tween(350))
+        enter = fadeIn(tween(if (reduceMotion) 140 else 300)),
+        exit = fadeOut(tween(if (reduceMotion) 120 else 240))
     ) {
         currentTrack?.let { track ->
             AmbientModeScreen(
@@ -661,8 +781,8 @@ fun WaveApp(
     // Artist Profile Screen Layer
     AnimatedVisibility(
         visible = viewingArtistId != null,
-        enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
-        exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut()
+        enter = horizontalSheetEnter,
+        exit = horizontalSheetExit
     ) {
         viewingArtistId?.let { artistTarget ->
             ArtistScreen(
@@ -684,8 +804,8 @@ fun WaveApp(
     // Album Tracklist Screen Layer
     AnimatedVisibility(
         visible = viewingAlbumId != null,
-        enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
-        exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut()
+        enter = horizontalSheetEnter,
+        exit = horizontalSheetExit
     ) {
         viewingAlbumId?.let { albumTarget ->
             AlbumScreen(
@@ -734,8 +854,8 @@ fun WaveApp(
     // Settings Screen Layer
     AnimatedVisibility(
         visible = isSettingsOpen,
-        enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
-        exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut()
+        enter = horizontalSheetEnter,
+        exit = horizontalSheetExit
     ) {
         SettingsScreen(
             onBack = { isSettingsOpen = false },
@@ -754,8 +874,8 @@ fun WaveApp(
     // Account Screen Layer (1:1 Replica from Echo Music)
     AnimatedVisibility(
         visible = isAccountScreenOpen,
-        enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
-        exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut()
+        enter = horizontalSheetEnter,
+        exit = horizontalSheetExit
     ) {
         AccountScreen(
             onBack = { isAccountScreenOpen = false },
@@ -769,8 +889,8 @@ fun WaveApp(
     // Regional Charts Screen Layer
     AnimatedVisibility(
         visible = isChartsOpen,
-        enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
-        exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut()
+        enter = horizontalSheetEnter,
+        exit = horizontalSheetExit
     ) {
         ChartsScreen(
             currentTrackId = currentTrack?.id,
@@ -796,8 +916,8 @@ fun WaveApp(
     // Music Flow Vertical Discovery Feed Layer
     AnimatedVisibility(
         visible = isMusicFlowOpen,
-        enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-        exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+        enter = verticalSheetEnter,
+        exit = verticalSheetExit
     ) {
         MusicFlowScreen(
             playerState = playerState,
@@ -814,8 +934,8 @@ fun WaveApp(
     // Podcasts Screen Layer
     AnimatedVisibility(
         visible = isPodcastsOpen,
-        enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
-        exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut()
+        enter = horizontalSheetEnter,
+        exit = horizontalSheetExit
     ) {
         PodcastsScreen(
             currentTrackId = currentTrack?.id,
@@ -828,8 +948,8 @@ fun WaveApp(
     // Self-Hosted Cloud Libraries Layer (Navidrome / Subsonic & Jellyfin)
     AnimatedVisibility(
         visible = isCloudLibrariesOpen,
-        enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
-        exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut()
+        enter = horizontalSheetEnter,
+        exit = horizontalSheetExit
     ) {
         CloudLibraryScreen(
             onPlayTrack = { track, queue -> playbackManager.playTrack(track, queue) },
@@ -840,8 +960,8 @@ fun WaveApp(
     // Listening Summary Screen Layer (Real SQLite Analytics)
     AnimatedVisibility(
         visible = isListeningSummaryOpen,
-        enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
-        exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut()
+        enter = horizontalSheetEnter,
+        exit = horizontalSheetExit
     ) {
         ListeningSummaryScreen(
             onBack = { isListeningSummaryOpen = false },
@@ -853,8 +973,8 @@ fun WaveApp(
     // Interactive UTA Wrapped Story Screen Layer
     AnimatedVisibility(
         visible = isWrappedOpen,
-        enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-        exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+        enter = verticalSheetEnter,
+        exit = verticalSheetExit
     ) {
         WrappedScreen(
             onPlayTrack = { track, queue -> playbackManager.playTrack(track, queue) },

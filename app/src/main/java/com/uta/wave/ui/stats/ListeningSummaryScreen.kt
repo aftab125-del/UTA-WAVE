@@ -129,11 +129,11 @@ fun ListeningSummaryScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color(0xFF141414)
+                    containerColor = Color(0xFF080808)
                 )
             )
         },
-        containerColor = Color(0xFF0D0D0D),
+        containerColor = Color.Black,
         modifier = modifier.fillMaxSize()
     ) { paddingValues ->
         Column(

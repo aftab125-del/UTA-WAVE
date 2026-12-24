@@ -72,7 +72,7 @@ class CrashActivity : ComponentActivity() {
             ?: "No crash log captured."
 
         setContent {
-            UtaWaveTheme(darkMode = "ON", pureBlack = false) {
+            UtaWaveTheme(darkMode = "ON", pureBlack = true) {
                 CrashScreen(
                     crashLog = crashLog,
                     onCopy = { copyToClipboard(crashLog) },

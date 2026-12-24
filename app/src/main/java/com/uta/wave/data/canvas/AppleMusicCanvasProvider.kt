@@ -18,6 +18,13 @@ object AppleMusicCanvasProvider {
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     private const val CACHE_TTL_MS = 1000L * 60 * 60 * 24 // 24 hours
 
+    internal data class EditorialVideoPair(
+        val squareUrl: String?,
+        val tallUrl: String?
+    ) {
+        val primaryUrl: String? get() = squareUrl ?: tallUrl
+    }
+
     internal data class SearchCandidate(
         val score: Int,
         val albumId: String,
@@ -25,8 +32,14 @@ object AppleMusicCanvasProvider {
         val title: String,
         val artistName: String,
         val collectionName: String?,
-        val directEditorialVideoUrl: String?
+        val directEditorialVideoUrl: String?,
+        val directEditorialVideoTallUrl: String? = null
     )
+
+    fun defaultStorefront(): String {
+        val country = Locale.getDefault().country
+        return if (country.length == 2) country.lowercase(Locale.ROOT) else "us"
+    }
 
     internal data class FetchResult(
         val artwork: CanvasArtwork? = null,
@@ -51,23 +64,69 @@ object AppleMusicCanvasProvider {
         song: String,
         artist: String,
         album: String? = null,
-        storefront: String = "us"
+        storefront: String = defaultStorefront()
     ): CanvasProviderOutcome = withContext(Dispatchers.IO) {
         if (song.isBlank() || artist.isBlank()) return@withContext CanvasProviderOutcome()
 
-        val key = cacheKey("song", song, artist, album.orEmpty(), storefront)
+        val normStorefront = storefront.trim().lowercase(Locale.ROOT).ifBlank { "us" }
+        val key = cacheKey("song", song, artist, album.orEmpty(), normStorefront)
         val now = System.currentTimeMillis()
         memCache[key]?.takeIf { it.expiresAtMs > now }?.let { cached ->
             return@withContext CanvasProviderOutcome(artwork = cached.value)
         }
 
-        val fetched = searchAndFetchMotion(
+        var fetched = searchAndFetchMotion(
             term = song,
             artist = artist,
             album = album,
-            storefront = storefront,
+            storefront = normStorefront,
             type = "songs"
         )
+        if (fetched.artwork == null && !fetched.networkFailed && normStorefront != "us") {
+            fetched = searchAndFetchMotion(
+                term = song,
+                artist = artist,
+                album = album,
+                storefront = "us",
+                type = "songs"
+            )
+        }
+        if (fetched.artwork != null) {
+            memCache[key] = CacheEntry(fetched.artwork, now + CACHE_TTL_MS)
+        }
+        CanvasProviderOutcome(artwork = fetched.artwork, networkFailed = fetched.networkFailed)
+    }
+
+    suspend fun getByAlbumArtistResult(
+        album: String,
+        artist: String,
+        storefront: String = defaultStorefront()
+    ): CanvasProviderOutcome = withContext(Dispatchers.IO) {
+        if (album.isBlank() || artist.isBlank()) return@withContext CanvasProviderOutcome()
+
+        val normStorefront = storefront.trim().lowercase(Locale.ROOT).ifBlank { "us" }
+        val key = cacheKey("album", album, artist, normStorefront)
+        val now = System.currentTimeMillis()
+        memCache[key]?.takeIf { it.expiresAtMs > now }?.let { cached ->
+            return@withContext CanvasProviderOutcome(artwork = cached.value)
+        }
+
+        var fetched = searchAndFetchMotion(
+            term = album,
+            artist = artist,
+            album = album,
+            storefront = normStorefront,
+            type = "albums"
+        )
+        if (fetched.artwork == null && !fetched.networkFailed && normStorefront != "us") {
+            fetched = searchAndFetchMotion(
+                term = album,
+                artist = artist,
+                album = album,
+                storefront = "us",
+                type = "albums"
+            )
+        }
         if (fetched.artwork != null) {
             memCache[key] = CacheEntry(fetched.artwork, now + CACHE_TTL_MS)
         }
@@ -77,26 +136,8 @@ object AppleMusicCanvasProvider {
     suspend fun getByAlbumArtist(
         album: String,
         artist: String,
-        storefront: String = "us"
-    ): CanvasArtwork? = withContext(Dispatchers.IO) {
-        if (album.isBlank() || artist.isBlank()) return@withContext null
-
-        val key = cacheKey("album", album, artist, storefront)
-        val now = System.currentTimeMillis()
-        memCache[key]?.takeIf { it.expiresAtMs > now }?.let { return@withContext it.value }
-
-        val fetched = searchAndFetchMotion(
-            term = album,
-            artist = artist,
-            album = album,
-            storefront = storefront,
-            type = "albums"
-        )
-        if (fetched.artwork != null) {
-            memCache[key] = CacheEntry(fetched.artwork, now + CACHE_TTL_MS)
-        }
-        fetched.artwork
-    }
+        storefront: String = defaultStorefront()
+    ): CanvasArtwork? = getByAlbumArtistResult(album, artist, storefront).artwork
 
     private suspend fun searchAndFetchMotion(
         term: String,
@@ -149,6 +190,7 @@ object AppleMusicCanvasProvider {
                         albumName = resolvedAlbumName,
                         videoUrl = null,
                         animated = candidate.directEditorialVideoUrl,
+                        tallVideoUrl = candidate.directEditorialVideoTallUrl,
                         source = "APPLE_MUSIC"
                     )
                 )
@@ -304,7 +346,7 @@ object AppleMusicCanvasProvider {
             if (targetAlbumId.isNullOrBlank() || targetAlbumId.startsWith("pl.")) continue
 
             val ev = attributes.optJSONObject("editorialVideo")
-            val directUrl = if (ev != null) extractEditorialVideoUrl(ev) else null
+            val evPair = if (ev != null) extractEditorialVideoPair(ev) else null
 
             out.add(
                 SearchCandidate(
@@ -314,7 +356,8 @@ object AppleMusicCanvasProvider {
                     title = resultName,
                     artistName = resultArtistName,
                     collectionName = resultCollectionName.takeIf { it.isNotBlank() },
-                    directEditorialVideoUrl = directUrl
+                    directEditorialVideoUrl = evPair?.primaryUrl,
+                    directEditorialVideoTallUrl = evPair?.tallUrl
                 )
             )
         }
@@ -341,40 +384,71 @@ object AppleMusicCanvasProvider {
         val finalArtist = artistOverride ?: artistName
 
         val ev = attributes.optJSONObject("editorialVideo") ?: return null
-        val url = extractEditorialVideoUrl(ev) ?: return null
+        val pair = extractEditorialVideoPair(ev)
+        val primaryUrl = pair.primaryUrl ?: return null
         return CanvasArtwork(
             name = finalTitle,
             artist = finalArtist,
             albumName = albumName.ifBlank { albumId },
             videoUrl = null,
-            animated = url,
+            animated = primaryUrl,
+            tallVideoUrl = pair.tallUrl,
             source = "APPLE_MUSIC"
         )
     }
 
     internal fun extractEditorialVideoUrl(ev: JSONObject): String? {
-        val preferredKeys = listOf(
-            "motionSquareVideo1x1",
-            "motionDetailSquare",
-            "motionTallVideo3x4",
-            "motionDetailTall",
-            "motionDetailRaw",
-            "motionDetailStatic"
-        )
-        for (key in preferredKeys) {
-            val asset = ev.optJSONObject(key) ?: continue
-            val url = extractAssetVideoUrl(asset)
-            if (!url.isNullOrBlank()) return url
+        return extractEditorialVideoPair(ev).primaryUrl
+    }
+
+    internal fun extractEditorialVideoPair(ev: JSONObject): EditorialVideoPair {
+        val squareKeys = listOf("motionSquareVideo1x1", "motionDetailSquare")
+        val tallKeys = listOf("motionTallVideo3x4", "motionDetailTall")
+
+        var squareUrl: String? = null
+        for (key in squareKeys) {
+            val url = ev.optJSONObject(key)?.let(::extractAssetVideoUrl)
+            if (!url.isNullOrBlank()) {
+                squareUrl = url
+                break
+            }
         }
 
-        val keys = ev.keys()
-        while (keys.hasNext()) {
-            val key = keys.next()
-            val asset = ev.optJSONObject(key) ?: continue
-            val url = extractAssetVideoUrl(asset)
-            if (!url.isNullOrBlank()) return url
+        var tallUrl: String? = null
+        for (key in tallKeys) {
+            val url = ev.optJSONObject(key)?.let(::extractAssetVideoUrl)
+            if (!url.isNullOrBlank()) {
+                tallUrl = url
+                break
+            }
         }
-        return null
+
+        if (squareUrl == null) {
+            val fallbackKeys = listOf("motionDetailRaw", "motionDetailStatic")
+            for (key in fallbackKeys) {
+                val url = ev.optJSONObject(key)?.let(::extractAssetVideoUrl)
+                if (!url.isNullOrBlank()) {
+                    squareUrl = url
+                    break
+                }
+            }
+        }
+
+        if (squareUrl == null || tallUrl == null) {
+            val keys = ev.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val asset = ev.optJSONObject(key) ?: continue
+                val url = extractAssetVideoUrl(asset) ?: continue
+                if (squareUrl == null && !key.contains("Tall", ignoreCase = true)) {
+                    squareUrl = url
+                } else if (tallUrl == null && key.contains("Tall", ignoreCase = true)) {
+                    tallUrl = url
+                }
+            }
+        }
+
+        return EditorialVideoPair(squareUrl = squareUrl, tallUrl = tallUrl)
     }
 
     private fun extractAssetVideoUrl(asset: JSONObject): String? {

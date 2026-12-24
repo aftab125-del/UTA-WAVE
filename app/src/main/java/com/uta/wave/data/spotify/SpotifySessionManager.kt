@@ -21,6 +21,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
@@ -39,6 +40,8 @@ class SpotifySessionManager private constructor(context: Context) {
         private const val KEY_NAME = "account_name"
         private const val KEY_AVATAR = "account_avatar"
         private const val TOKEN_GRACE_MS = 60_000L
+        private const val CANVAS_CACHE_TTL_MS = 12L * 60L * 60L * 1000L
+        private const val CANVAS_MISS_TTL_MS = 10L * 60L * 1000L
 
         const val LOGIN_URL =
             "https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F"
@@ -66,6 +69,7 @@ class SpotifySessionManager private constructor(context: Context) {
         .build()
     private val innerTubeClient = InnerTubeClient()
     private val resolutionSemaphore = Semaphore(6)
+    private val canvasCache = ConcurrentHashMap<String, Pair<String?, Long>>()
 
     @Volatile
     private var cachedNuance: Pair<String, Int> =
@@ -170,6 +174,53 @@ class SpotifySessionManager private constructor(context: Context) {
             val resp = graphqlPost(token, "libraryV3", vars)
             SpotifyTotpHelper.parseLibraryPlaylists(resp)
         }
+    }
+
+    suspend fun getCanvasForSong(title: String, artist: String): String? = withContext(Dispatchers.IO) {
+        val cleanTitle = title.trim()
+        val cleanArtist = artist.trim()
+        if (cleanTitle.isBlank() || loadSession() == null) return@withContext null
+
+        val cacheKey = "${cleanTitle.lowercase()}|${cleanArtist.lowercase()}"
+        val now = System.currentTimeMillis()
+        canvasCache[cacheKey]?.let { (url, expiresAt) ->
+            if (expiresAt > now) return@withContext url
+            canvasCache.remove(cacheKey)
+        }
+
+        val token = getValidAccessToken() ?: return@withContext null
+        val query = listOf(cleanTitle, cleanArtist).filter { it.isNotBlank() }.joinToString(" ")
+        val resolvedUrl = runCatching {
+            val searchVars = JSONObject().apply {
+                put("searchTerm", query)
+                put("offset", 0)
+                put("limit", 5)
+                put("numberOfTopResults", 5)
+                put("includeAudiobooks", false)
+                put("includeArtistHasConcertsField", false)
+                put("includePreReleases", false)
+                put("includeLocalConcertsField", false)
+                put("includeAuthors", false)
+            }
+            val searchResp = graphqlPost(token, "searchDesktop", searchVars)
+            val candidates = SpotifyTotpHelper.parseSearchTracks(searchResp)
+            val best = candidates
+                .map { it to SpotifyMatchScorer.scoreTitleArtist(cleanTitle, cleanArtist, it) }
+                .maxByOrNull { it.second }
+                ?.takeIf { (_, score) -> score >= if (cleanArtist.isBlank()) 0.65 else 0.50 }
+                ?.first
+                ?: return@runCatching null
+
+            val canvasVars = JSONObject().apply {
+                put("trackUri", "spotify:track:${best.id}")
+            }
+            val canvasResp = graphqlPost(token, "canvas", canvasVars)
+            SpotifyTotpHelper.parseCanvasUrl(canvasResp)
+        }.getOrNull()
+
+        val ttl = if (!resolvedUrl.isNullOrBlank()) CANVAS_CACHE_TTL_MS else CANVAS_MISS_TTL_MS
+        canvasCache[cacheKey] = resolvedUrl to (now + ttl)
+        resolvedUrl
     }
 
     suspend fun getPlaylistTracks(

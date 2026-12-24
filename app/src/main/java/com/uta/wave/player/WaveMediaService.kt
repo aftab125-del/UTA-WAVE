@@ -953,12 +953,14 @@ class WaveMediaService : MediaLibraryService() {
                 }
         }
 
-        // Smooth lightweight widget progress & vinyl rotation tick only while playing + widget exists
+        // Smooth lightweight widget progress & vinyl rotation tick only while screen is on + playing + widget exists
         serviceScope.launch(Dispatchers.IO) {
             val widgetManager = WaveWidgetManager.getInstance(this@WaveMediaService)
+            val powerManager = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
             while (isActive) {
                 delay(1500L)
-                if (playbackManager.state.value.isPlaying && widgetManager.hasAnyActiveWidgets()) {
+                val isScreenOn = powerManager?.isInteractive != false
+                if (isScreenOn && playbackManager.state.value.isPlaying && widgetManager.hasAnyActiveWidgets()) {
                     widgetManager.refreshFromCurrentState()
                 }
             }
@@ -1142,7 +1144,15 @@ class WaveMediaService : MediaLibraryService() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> playbackManager.onScreenInteractiveStateChanged(screenOn = false)
-                Intent.ACTION_SCREEN_ON -> playbackManager.onScreenInteractiveStateChanged(screenOn = true)
+                Intent.ACTION_SCREEN_ON -> {
+                    playbackManager.onScreenInteractiveStateChanged(screenOn = true)
+                    serviceScope.launch(Dispatchers.IO) {
+                        val widgetManager = WaveWidgetManager.getInstance(this@WaveMediaService)
+                        if (widgetManager.hasAnyActiveWidgets()) {
+                            widgetManager.refreshFromCurrentState()
+                        }
+                    }
+                }
             }
         }
     }

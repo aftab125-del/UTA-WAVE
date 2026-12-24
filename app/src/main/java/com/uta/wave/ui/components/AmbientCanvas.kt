@@ -23,11 +23,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.palette.graphics.Palette
-import coil.ImageLoader
+import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.uta.wave.ui.theme.ElectricViolet
+import com.uta.wave.ui.theme.MotionPolicy
 import com.uta.wave.ui.theme.ObsidianBackground
+import com.uta.wave.ui.theme.rememberReduceMotion
 
 @Composable
 fun AmbientCanvas(
@@ -41,7 +43,7 @@ fun AmbientCanvas(
 
     LaunchedEffect(artworkUrl) {
         if (!artworkUrl.isNullOrBlank()) {
-            val loader = ImageLoader(context)
+            val loader = context.imageLoader
             val req = ImageRequest.Builder(context)
                 .data(artworkUrl)
                 .allowHardware(false)
@@ -77,16 +79,26 @@ fun AmbientCanvas(
         label = "secondaryColor"
     )
 
-    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 0.96f,
-        targetValue = 1.06f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(4500, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulseScale"
+    val reduceMotion = rememberReduceMotion()
+    val runPulse = MotionPolicy.shouldRunDecorativeAnimation(
+        isPlaying = isPlaying,
+        animatorScaleEnabled = !reduceMotion
     )
+    val pulseScale = if (runPulse) {
+        val infiniteTransition = rememberInfiniteTransition(label = "pulse")
+        val animated by infiniteTransition.animateFloat(
+            initialValue = 0.96f,
+            targetValue = 1.06f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(4500, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "pulseScale"
+        )
+        animated
+    } else {
+        1.0f
+    }
 
     Canvas(modifier = modifier.fillMaxSize()) {
         val width = size.width
@@ -97,7 +109,7 @@ fun AmbientCanvas(
         if (isLandscape) {
             // Landscape mode: Rich diffused double-bloom atmospheric canvas
             // Solid dark obsidian foundation
-            drawRect(Color(0xFF0D0D0D))
+            drawRect(Color.Black)
 
             // 1. Overall soft radial tint
             drawRect(
@@ -105,7 +117,7 @@ fun AmbientCanvas(
                     colors = listOf(
                         animatedDominant.copy(alpha = 0.38f),
                         animatedSecondary.copy(alpha = 0.20f),
-                        Color(0xFF0D0D0D)
+                        Color.Black
                     ),
                     center = Offset(width * 0.35f, height * 0.5f),
                     radius = width * 0.85f * currentScale

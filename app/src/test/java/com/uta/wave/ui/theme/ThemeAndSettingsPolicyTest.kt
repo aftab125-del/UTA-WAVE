@@ -1,10 +1,61 @@
 package com.uta.wave.ui.theme
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ThemeAndSettingsPolicyTest {
+
+    @Test
+    fun motionPolicy_gatesDecorativeAnimationsAndQuantizesBlurSteps() {
+        assertTrue(
+            MotionPolicy.shouldRunDecorativeAnimation(
+                isPlaying = true,
+                isVisible = true,
+                isPowerSaveMode = false,
+                animatorScaleEnabled = true
+            )
+        )
+        assertFalse(
+            MotionPolicy.shouldRunDecorativeAnimation(
+                isPlaying = false,
+                isVisible = true,
+                isPowerSaveMode = false,
+                animatorScaleEnabled = true
+            )
+        )
+        assertFalse(
+            MotionPolicy.shouldRunDecorativeAnimation(
+                isPlaying = true,
+                isVisible = false,
+                isPowerSaveMode = false,
+                animatorScaleEnabled = true
+            )
+        )
+        assertFalse(
+            MotionPolicy.shouldRunDecorativeAnimation(
+                isPlaying = true,
+                isVisible = true,
+                isPowerSaveMode = true,
+                animatorScaleEnabled = true
+            )
+        )
+        assertFalse(
+            MotionPolicy.shouldRunDecorativeAnimation(
+                isPlaying = true,
+                isVisible = true,
+                isPowerSaveMode = false,
+                animatorScaleEnabled = false
+            )
+        )
+
+        assertEquals(0f, MotionPolicy.quantizeBlurDp(0f), 0.001f)
+        assertEquals(2f, MotionPolicy.quantizeBlurDp(2.5f), 0.001f)
+        assertEquals(4f, MotionPolicy.quantizeBlurDp(4.5f), 0.001f)
+        assertEquals(6f, MotionPolicy.quantizeBlurDp(6.5f), 0.001f)
+        assertEquals(8f, MotionPolicy.quantizeBlurDp(20f, stepDp = 2f, maxDp = 8f), 0.001f)
+    }
 
     @Test
     fun dpiScaler_clampsAndFormatsBounds() {

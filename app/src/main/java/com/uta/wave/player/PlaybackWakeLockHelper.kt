@@ -39,8 +39,14 @@ class PlaybackWakeLockHelper(context: Context) {
             }
 
             @Suppress("DEPRECATION")
+            val wifiMode = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            } else {
+                WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            }
+            @Suppress("DEPRECATION")
             wifiLock = wifiManager?.createWifiLock(
-                WifiManager.WIFI_MODE_FULL_HIGH_PERF,
+                wifiMode,
                 "utawave:PlaybackWifiLock"
             )?.apply {
                 setReferenceCounted(false)
@@ -58,13 +64,20 @@ class PlaybackWakeLockHelper(context: Context) {
      * @param timeoutMs Safety timeout to prevent indefinite battery drain (default 45s).
      */
     @Synchronized
-    fun acquireTransitionLock(timeoutMs: Long = 45_000L) {
+    fun acquireTransitionLock(
+        timeoutMs: Long = 45_000L,
+        holdWifiLock: Boolean = true
+    ) {
         try {
             if (transitionWakeLock?.isHeld != true) {
                 transitionWakeLock?.acquire(timeoutMs)
                 AppLogger.i("⚡ Transition WakeLock acquired (${timeoutMs}ms safety timeout)")
             }
-            acquireWifiLock()
+            if (holdWifiLock) {
+                acquireWifiLock()
+            } else {
+                releaseWifiLock()
+            }
         } catch (e: Exception) {
             AppLogger.w("Failed to acquire transition WakeLock: ${e.message}")
         }
@@ -90,7 +103,7 @@ class PlaybackWakeLockHelper(context: Context) {
      * Acquires continuous locks while media is active to prevent Doze network throttle.
      */
     @Synchronized
-    fun acquireContinuousPlaybackLock() {
+    fun acquireContinuousPlaybackLock(holdWifiLock: Boolean = true) {
         try {
             val nowElapsed = android.os.SystemClock.elapsedRealtime()
             val needsRefresh = continuousWakeLock?.isHeld != true ||
@@ -99,7 +112,11 @@ class PlaybackWakeLockHelper(context: Context) {
                 continuousWakeLock?.acquire(60 * 60 * 1000L)
                 lastContinuousAcquireElapsedMs = nowElapsed
             }
-            acquireWifiLock()
+            if (holdWifiLock) {
+                acquireWifiLock()
+            } else {
+                releaseWifiLock()
+            }
         } catch (e: Exception) {
             AppLogger.w("Failed to acquire continuous WakeLock: ${e.message}")
         }
@@ -123,7 +140,7 @@ class PlaybackWakeLockHelper(context: Context) {
         try {
             if (wifiLock?.isHeld != true) {
                 wifiLock?.acquire()
-                AppLogger.i("⚡ High-performance WifiLock acquired")
+                AppLogger.i("⚡ Playback WifiLock acquired")
             }
         } catch (e: Exception) {
             AppLogger.w("Failed to acquire WifiLock: ${e.message}")
