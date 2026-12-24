@@ -6,6 +6,7 @@ import com.uta.wave.data.innertube.potoken.PoTokenGenerator
 import com.uta.wave.player.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -16,6 +17,12 @@ import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
+enum class StreamProbeOutcome {
+    VERIFIED,
+    REJECTED,
+    IO_UNVERIFIED
+}
+
 class InnerTubeClient(
     private val client: OkHttpClient = StreamNetworkConfig.applyToOkHttp(
         OkHttpClient.Builder()
@@ -24,6 +31,31 @@ class InnerTubeClient(
             .retryOnConnectionFailure(true)
     ).build()
 ) {
+    private val probeClient: OkHttpClient by lazy {
+        StreamNetworkConfig.applyToOkHttp(
+            OkHttpClient.Builder()
+                .connectTimeout(6, TimeUnit.SECONDS)
+                .readTimeout(8, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .retryOnConnectionFailure(true)
+        ).build()
+    }
+
+    internal var tailProbeOverride: (suspend (String) -> StreamProbeOutcome)? = null
+    internal var probeClientOverride: OkHttpClient? = null
+    internal var clientResolverOverride: (suspend (String, String) -> String?)? = null
+
+    private fun logI(msg: String) {
+        runCatching { AppLogger.i(msg) }
+    }
+
+    private fun logW(msg: String) {
+        runCatching { AppLogger.w(msg) }
+    }
+
+    private fun logE(msg: String, t: Throwable? = null) {
+        runCatching { AppLogger.e(msg, t) }
+    }
     companion object {
         private const val TAG = "InnerTubeClient"
         private const val INNERTUBE_BASE_URL = "https://music.youtube.com/youtubei/v1"
@@ -56,6 +88,18 @@ class InnerTubeClient(
         var hideVideoSongsEnabled: Boolean = false
         @Volatile
         var hideYoutubeShortsEnabled: Boolean = false
+
+        val streamTracker = StreamClientTracker()
+
+        fun onStreamRefused(url: String, fallbackVideoId: String? = null): String? =
+            streamTracker.onRefused(url, fallbackVideoId)
+
+        fun excludedClientsFor(videoId: String): Set<String> =
+            streamTracker.excludedFor(videoId)
+
+        fun clearStreamTrackingForVideo(videoId: String) {
+            streamTracker.clearForVideo(videoId)
+        }
 
         fun applyContentFilters(tracks: List<TrackItem>, keepTrackId: String? = null): List<TrackItem> {
             return com.uta.wave.player.ContentFilterPolicy.filterTracks(
@@ -1260,59 +1304,183 @@ class InnerTubeClient(
         videoId: String,
         qualityTag: String = "LOSSLESS",
         engineMode: String = "POTOKEN",
-        forceOpus: Boolean = false
+        forceOpus: Boolean = false,
+        extraExcludedClients: Set<String> = emptySet(),
+        forceRefreshVisitor: Boolean = false
     ): String? = withContext(Dispatchers.IO) {
         val normalizedEngine = normalizeEngineMode(engineMode)
-        AppLogger.i("Resolving audio stream (engine=$normalizedEngine, quality=$qualityTag, opus=$forceOpus) for $videoId")
-        refreshVisitorDataIfNeeded()
+        logI("Resolving audio stream (engine=$normalizedEngine, quality=$qualityTag, opus=$forceOpus) for $videoId")
+        if (clientResolverOverride == null) {
+            if (forceRefreshVisitor) {
+                hasRefreshedVisitorData = false
+            }
+            refreshVisitorDataIfNeeded()
+        }
+
+        val excluded = (streamTracker.excludedFor(videoId) +
+            extraExcludedClients.map(StreamClientTracker::normalizeClientId)).toMutableSet()
 
         when (normalizedEngine) {
             "BRAVEPIPE" -> {
-                val bp = NewPipeExtractorBridge.resolveAudioStreamUrl(videoId, qualityTag, forceOpus)
-                if (!bp.isNullOrBlank()) {
-                    AppLogger.i("Resolved stream via BRAVEPIPE for $videoId")
-                    return@withContext bp
-                }
+                resolveSingleClientWithValidation(videoId, "BRAVEPIPE", excluded) {
+                    NewPipeExtractorBridge.resolveAudioStreamUrl(videoId, qualityTag, forceOpus)
+                }?.let { return@withContext it }
+                resolveViaPoTokenStack(videoId, qualityTag, forceOpus, excluded)?.let { return@withContext it }
             }
             "AUTO" -> {
-                resolveViaPoTokenStack(videoId, qualityTag, forceOpus)?.let { return@withContext it }
-                val bp = NewPipeExtractorBridge.resolveAudioStreamUrl(videoId, qualityTag, forceOpus)
-                if (!bp.isNullOrBlank()) {
-                    AppLogger.i("Resolved stream via AUTO -> BRAVEPIPE fallback for $videoId")
-                    return@withContext bp
+                resolveViaPoTokenStack(videoId, qualityTag, forceOpus, excluded)?.let { return@withContext it }
+                if ("BRAVEPIPE" !in excluded) {
+                    resolveSingleClientWithValidation(videoId, "BRAVEPIPE", excluded) {
+                        NewPipeExtractorBridge.resolveAudioStreamUrl(videoId, qualityTag, forceOpus)
+                    }?.let { return@withContext it }
                 }
             }
             else -> {
-                resolveViaPoTokenStack(videoId, qualityTag, forceOpus)?.let { return@withContext it }
+                resolveViaPoTokenStack(videoId, qualityTag, forceOpus, excluded)?.let { return@withContext it }
+                if ("BRAVEPIPE" !in excluded) {
+                    resolveSingleClientWithValidation(videoId, "BRAVEPIPE", excluded) {
+                        NewPipeExtractorBridge.resolveAudioStreamUrl(videoId, qualityTag, forceOpus)
+                    }?.let { return@withContext it }
+                }
             }
         }
 
-        AppLogger.e("All stream extractors failed for videoId: $videoId (engine=$normalizedEngine)")
+        logE("All stream extractors failed for videoId: $videoId (engine=$normalizedEngine)")
         null
+    }
+
+    private suspend fun resolveSingleClientWithValidation(
+        videoId: String,
+        clientId: String,
+        excluded: MutableSet<String>,
+        resolver: suspend () -> String?
+    ): String? {
+        if (clientId in excluded) return null
+        val url = (clientResolverOverride?.invoke(clientId, videoId) ?: resolver())?.takeIf { it.isNotBlank() }
+            ?: return null
+        return when (validateStreamUrl(url)) {
+            StreamProbeOutcome.VERIFIED -> {
+                streamTracker.recordMinted(videoId, clientId, url)
+                logI("Resolved and tail-verified stream via $clientId for $videoId")
+                url
+            }
+            StreamProbeOutcome.REJECTED -> {
+                logW("Rejected capped/403 stream from $clientId for $videoId; trying fallback client")
+                streamTracker.exclude(videoId, clientId)
+                excluded.add(clientId)
+                null
+            }
+            StreamProbeOutcome.IO_UNVERIFIED -> {
+                streamTracker.recordMinted(videoId, clientId, url)
+                logI("Resolved stream via $clientId for $videoId (tail probe timed out/IO)")
+                url
+            }
+        }
     }
 
     private suspend fun resolveViaPoTokenStack(
         videoId: String,
         qualityTag: String,
-        forceOpus: Boolean
+        forceOpus: Boolean,
+        excluded: MutableSet<String>
     ): String? {
-        tryResolveVisionOS(videoId, qualityTag, forceOpus)?.takeIf { it.isNotBlank() }?.let {
-            AppLogger.i("Resolved stream via VISIONOS for $videoId")
-            return it
+        val pipeline: List<Pair<String, suspend () -> String?>> = listOf(
+            "VISIONOS" to { tryResolveVisionOS(videoId, qualityTag, forceOpus) },
+            "ANDROID_VR" to { tryResolveVR(videoId, qualityTag, forceOpus, clientVersion = "1.65.10") },
+            "ANDROID_VR_LEGACY" to { tryResolveVR(videoId, qualityTag, forceOpus, clientVersion = "1.43.32") },
+            "WEB_REMIX" to { tryResolveWebRemixWithPoToken(videoId, qualityTag, forceOpus) },
+            "IOS" to { tryResolveIOS(videoId, qualityTag, forceOpus) }
+        )
+
+        var ioFallback: Pair<String, String>? = null
+        for ((clientId, resolver) in pipeline) {
+            if (clientId in excluded) continue
+            val candidate = (clientResolverOverride?.invoke(clientId, videoId) ?: resolver())
+                ?.takeIf { it.isNotBlank() }
+                ?: continue
+
+            when (validateStreamUrl(candidate)) {
+                StreamProbeOutcome.VERIFIED -> {
+                    streamTracker.recordMinted(videoId, clientId, candidate)
+                    logI("Resolved and tail-verified stream via $clientId for $videoId")
+                    return candidate
+                }
+                StreamProbeOutcome.REJECTED -> {
+                    logW("Rejected $clientId stream for $videoId (HTTP 4xx/capped past 1 MiB); retiring for track")
+                    streamTracker.exclude(videoId, clientId)
+                    excluded.add(clientId)
+                }
+                StreamProbeOutcome.IO_UNVERIFIED -> {
+                    if (ioFallback == null) {
+                        ioFallback = clientId to candidate
+                    }
+                    logW("$clientId stream tail probe hit IO timeout for $videoId; checking alternatives")
+                }
+            }
         }
-        tryResolveVR(videoId, qualityTag, forceOpus)?.takeIf { it.isNotBlank() }?.let {
-            AppLogger.i("Resolved stream via ANDROID_VR for $videoId")
-            return it
-        }
-        tryResolveIOS(videoId, qualityTag, forceOpus)?.takeIf { it.isNotBlank() }?.let {
-            AppLogger.i("Resolved stream via IOS for $videoId")
-            return it
-        }
-        tryResolveWebRemixWithPoToken(videoId, qualityTag, forceOpus)?.takeIf { it.isNotBlank() }?.let {
-            AppLogger.i("Resolved stream via WEB_REMIX (PoToken + Cipher) for $videoId")
-            return it
+
+        if (ioFallback != null) {
+            val (fallbackClientId, fallbackUrl) = ioFallback
+            streamTracker.recordMinted(videoId, fallbackClientId, fallbackUrl)
+            logI("Using optimistic IO-unverified stream via $fallbackClientId for $videoId")
+            return fallbackUrl
         }
         return null
+    }
+
+    internal suspend fun validateStreamUrl(url: String): StreamProbeOutcome {
+        tailProbeOverride?.let { return it(url) }
+        val parsed = url.toHttpUrlOrNull() ?: return StreamProbeOutcome.IO_UNVERIFIED
+        if (!parsed.host.endsWith("googlevideo.com", ignoreCase = true)) {
+            return StreamProbeOutcome.VERIFIED
+        }
+
+        val clen = PlayerClient.contentLengthForUrl(url)
+        val probeRange = if (clen != null && clen > 0L) {
+            "bytes=${clen - 1}-${clen - 1}"
+        } else {
+            "bytes=0-${512L * 1024L - 1L}"
+        }
+        val headers = PlayerClient.forStreamUrl(url).mediaHeaders()
+
+        fun buildRequest(isHead: Boolean): Request {
+            val builder = Request.Builder()
+                .url(url)
+                .header("Range", probeRange)
+            headers.forEach { (k, v) -> builder.header(k, v) }
+            return if (isHead) builder.head().build() else builder.get().build()
+        }
+
+        return try {
+            val activeProbeClient = probeClientOverride ?: probeClient
+            activeProbeClient.newCall(buildRequest(isHead = true)).execute().use { headResp ->
+                val code = headResp.code
+                if (code == 405) {
+                    activeProbeClient.newCall(buildRequest(isHead = false)).execute().use { getResp ->
+                        val getCode = getResp.code
+                        getResp.body?.byteStream()?.use { stream ->
+                            val buf = ByteArray(1024)
+                            stream.read(buf)
+                        }
+                        when {
+                            getCode in 200..299 -> StreamProbeOutcome.VERIFIED
+                            getCode == 429 || getCode >= 500 -> StreamProbeOutcome.IO_UNVERIFIED
+                            getCode in 400..499 -> StreamProbeOutcome.REJECTED
+                            else -> StreamProbeOutcome.IO_UNVERIFIED
+                        }
+                    }
+                } else {
+                    when {
+                        code in 200..299 -> StreamProbeOutcome.VERIFIED
+                        code == 429 || code >= 500 -> StreamProbeOutcome.IO_UNVERIFIED
+                        code in 400..499 -> StreamProbeOutcome.REJECTED
+                        else -> StreamProbeOutcome.IO_UNVERIFIED
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            StreamProbeOutcome.IO_UNVERIFIED
+        }
     }
 
     internal data class StreamCandidate(
@@ -1452,51 +1620,56 @@ class InnerTubeClient(
     }
 
     private fun tryResolveVisionOS(videoId: String, qualityTag: String = "LOSSLESS", forceOpus: Boolean = false): String? {
-        try {
-            val payload = JSONObject().apply {
-                val clientObj = JSONObject().apply {
-                    put("clientName", "VISIONOS")
-                    put("clientVersion", "1.02")
-                    put("osName", "visionOS")
-                    put("osVersion", "1.0")
-                    put("deviceMake", "Apple")
-                    put("deviceModel", "RealityDevice14,1")
-                    put("hl", "en")
-                    put("gl", "US")
-                    put("visitorData", cachedVisitorData)
+        val preferredCountry = contentCountry.takeIf { it.isNotBlank() && !it.equals("GLOBAL", ignoreCase = true) }
+        val geoCandidates = listOfNotNull(preferredCountry, "US").distinct()
+        for (gl in geoCandidates) {
+            try {
+                val payload = JSONObject().apply {
+                    val clientObj = JSONObject().apply {
+                        put("clientName", "VISIONOS")
+                        put("clientVersion", "1.02")
+                        put("osName", "visionOS")
+                        put("osVersion", "1.0")
+                        put("deviceMake", "Apple")
+                        put("deviceModel", "RealityDevice14,1")
+                        put("hl", contentLanguage.ifBlank { "en" })
+                        put("gl", gl)
+                        put("visitorData", cachedVisitorData)
+                    }
+                    put("context", JSONObject().put("client", clientObj))
+                    put("videoId", videoId)
                 }
-                put("context", JSONObject().put("client", clientObj))
-                put("videoId", videoId)
-            }
 
-            val request = Request.Builder()
-                .url("https://www.youtube.com/youtubei/v1/player")
-                .addHeader("Content-Type", "application/json")
-                .addHeader("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15")
-                .addHeader("X-YouTube-Client-Name", "101")
-                .addHeader("X-YouTube-Client-Version", "1.02")
-                .addHeader("X-Goog-Visitor-Id", cachedVisitorData)
-                .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
-                .build()
+                val request = Request.Builder()
+                    .url("https://www.youtube.com/youtubei/v1/player")
+                    .addHeader("Content-Type", "application/json")
+                    .addHeader("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15")
+                    .addHeader("X-YouTube-Client-Name", "101")
+                    .addHeader("X-YouTube-Client-Version", "1.02")
+                    .addHeader("X-Goog-Visitor-Id", cachedVisitorData)
+                    .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+                    .build()
 
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    AppLogger.w("VISIONOS HTTP ${response.code}: ${response.message}")
-                    return null
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        logW("VISIONOS (gl=$gl) HTTP ${response.code}: ${response.message}")
+                        return@use
+                    }
+                    val body = response.body?.string() ?: return@use
+                    val json = JSONObject(body)
+                    val status = json.optJSONObject("playabilityStatus")?.optString("status", "")
+                    val reason = json.optJSONObject("playabilityStatus")?.optString("reason", "")
+                    logI("VISIONOS (gl=$gl) playabilityStatus: $status (reason: $reason)")
+                    if (status != "OK") return@use
+
+                    val streamData = json.optJSONObject("streamingData") ?: return@use
+                    val adaptive = streamData.optJSONArray("adaptiveFormats") ?: JSONArray()
+                    val picked = extractBestStreamUrl(adaptive, qualityTag, forceOpus)
+                    if (!picked.isNullOrBlank()) return picked
                 }
-                val body = response.body?.string() ?: return null
-                val json = JSONObject(body)
-                val status = json.optJSONObject("playabilityStatus")?.optString("status", "")
-                val reason = json.optJSONObject("playabilityStatus")?.optString("reason", "")
-                AppLogger.i("VISIONOS playabilityStatus: $status (reason: $reason)")
-                if (status != "OK") return null
-
-                val streamData = json.optJSONObject("streamingData") ?: return null
-                val adaptive = streamData.optJSONArray("adaptiveFormats") ?: JSONArray()
-                return extractBestStreamUrl(adaptive, qualityTag, forceOpus)
+            } catch (e: Exception) {
+                logW("VISIONOS (gl=$gl) resolve failed: ${e.message}")
             }
-        } catch (e: Exception) {
-            AppLogger.w("VISIONOS resolve failed: ${e.message}")
         }
         return null
     }
@@ -1597,14 +1770,31 @@ class InnerTubeClient(
         }
     }
 
-    private fun tryResolveVR(videoId: String, qualityTag: String = "LOSSLESS", forceOpus: Boolean = false): String? {
+    private fun tryResolveVR(
+        videoId: String,
+        qualityTag: String = "LOSSLESS",
+        forceOpus: Boolean = false,
+        clientVersion: String = "1.65.10"
+    ): String? {
+        val isLegacy = clientVersion == "1.43.32"
+        val userAgent = if (isLegacy) {
+            "com.google.android.apps.youtube.vr.oculus/1.43.32 (Linux; U; Android 12; en_US; Quest 3; Build/SQ3A.220605.009.A1; Cronet/107.0.5284.2)"
+        } else {
+            "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+        }
+        val effectiveCountry = if (contentCountry == "GLOBAL" || contentCountry.isBlank()) "US" else contentCountry
         try {
             val payload = JSONObject().apply {
                 val clientObj = JSONObject().apply {
                     put("clientName", "ANDROID_VR")
-                    put("clientVersion", "1.65.10")
-                    put("hl", "en")
-                    put("gl", "US")
+                    put("clientVersion", clientVersion)
+                    put("osName", "Android")
+                    put("osVersion", if (isLegacy) "12" else "12L")
+                    put("androidSdkVersion", 32)
+                    put("deviceMake", "Oculus")
+                    put("deviceModel", "Quest 3")
+                    put("hl", contentLanguage.ifBlank { "en" })
+                    put("gl", effectiveCountry)
                     put("visitorData", cachedVisitorData)
                 }
                 put("context", JSONObject().put("client", clientObj))
@@ -1614,21 +1804,23 @@ class InnerTubeClient(
             val request = Request.Builder()
                 .url("https://www.youtube.com/youtubei/v1/player")
                 .addHeader("Content-Type", "application/json")
-                .addHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+                .addHeader("User-Agent", userAgent)
+                .addHeader("X-YouTube-Client-Name", "28")
+                .addHeader("X-YouTube-Client-Version", clientVersion)
                 .addHeader("X-Goog-Visitor-Id", cachedVisitorData)
                 .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
                 .build()
 
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    AppLogger.w("ANDROID_VR HTTP ${response.code}: ${response.message}")
+                    logW("ANDROID_VR ($clientVersion) HTTP ${response.code}: ${response.message}")
                     return null
                 }
                 val body = response.body?.string() ?: return null
                 val json = JSONObject(body)
                 val status = json.optJSONObject("playabilityStatus")?.optString("status", "")
                 val reason = json.optJSONObject("playabilityStatus")?.optString("reason", "")
-                AppLogger.i("ANDROID_VR playabilityStatus: $status (reason: $reason)")
+                logI("ANDROID_VR ($clientVersion) playabilityStatus: $status (reason: $reason)")
                 if (status != "OK") return null
 
                 val streamData = json.optJSONObject("streamingData") ?: return null
@@ -1636,21 +1828,24 @@ class InnerTubeClient(
                 return extractBestStreamUrl(adaptive, qualityTag, forceOpus)
             }
         } catch (e: Exception) {
-            AppLogger.w("ANDROID_VR resolve failed: ${e.message}")
+            logW("ANDROID_VR ($clientVersion) resolve failed: ${e.message}")
         }
         return null
     }
 
     private fun tryResolveIOS(videoId: String, qualityTag: String = "LOSSLESS", forceOpus: Boolean = false): String? {
+        val effectiveCountry = if (contentCountry == "GLOBAL" || contentCountry.isBlank()) "US" else contentCountry
         try {
             val payload = JSONObject().apply {
                 val clientObj = JSONObject().apply {
                     put("clientName", "IOS")
-                    put("clientVersion", "19.45.4")
+                    put("clientVersion", "21.29.1")
                     put("deviceMake", "Apple")
                     put("deviceModel", "iPhone16,2")
-                    put("hl", "en")
-                    put("gl", "US")
+                    put("osName", "iPhone")
+                    put("osVersion", "18.5.22F76")
+                    put("hl", contentLanguage.ifBlank { "en" })
+                    put("gl", effectiveCountry)
                     put("visitorData", cachedVisitorData)
                 }
                 put("context", JSONObject().put("client", clientObj))
@@ -1660,15 +1855,18 @@ class InnerTubeClient(
             val request = Request.Builder()
                 .url("https://www.youtube.com/youtubei/v1/player")
                 .addHeader("Content-Type", "application/json")
-                .addHeader("User-Agent", "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1 like Mac OS X; en_US)")
+                .addHeader("User-Agent", "com.google.ios.youtube/21.29.1 (iPhone16,2; U; CPU iOS 18_5 like Mac OS X;)")
                 .addHeader("X-YouTube-Client-Name", "5")
-                .addHeader("X-YouTube-Client-Version", "19.45.4")
+                .addHeader("X-YouTube-Client-Version", "21.29.1")
                 .addHeader("X-Goog-Visitor-Id", cachedVisitorData)
                 .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
                 .build()
 
             client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return null
+                if (!response.isSuccessful) {
+                    logW("IOS HTTP ${response.code}: ${response.message}")
+                    return null
+                }
                 val body = response.body?.string() ?: return null
                 val json = JSONObject(body)
                 val status = json.optJSONObject("playabilityStatus")?.optString("status", "")
@@ -1679,7 +1877,7 @@ class InnerTubeClient(
                 return extractBestStreamUrl(adaptive, qualityTag, forceOpus)
             }
         } catch (e: Exception) {
-            AppLogger.w("IOS resolve failed: ${e.message}")
+            logW("IOS resolve failed: ${e.message}")
         }
         return null
     }

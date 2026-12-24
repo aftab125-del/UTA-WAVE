@@ -1,8 +1,8 @@
 {
-  "versionCode": 16,
-  "versionName": "1.2.2",
-  "title": "UTA-wave 1.2.2 — Live Canvas, OLED Monochrome & Battery/Animation Boost",
-  "changelog": "\u2022 Live Motion Canvas & Player Pill: Integrated Apple Music / Echo Live Canvas engine with unified frosted top pill (Static | Live Canvas | Crossfade ON/OFF slider)\n\u2022 Home Liquid Bar & Dark OLED Monochrome: Added Home floating liquid bar (Profile, Time Listened, Settings) and upgraded theme to true OLED #000000 + monochromatic contrast\n\u2022 Battery Optimization: Lifecycle-gated Wave Connect radio/locks, Wi-Fi lock release for offline/cached tracks, screen-off widget pause, Power Save 60Hz cap, and 10Hz-to-250ms/1s adaptive progress tracking\n\u2022 Silky Animations & Transitions: Gated idle GPU animations, downsampled player blur, singleton image palette loader, keyed lazy lists, spring modal sheets, and smooth tab transitions",
+  "versionCode": 17,
+  "versionName": "1.2.3",
+  "title": "UTA-wave 1.2.3 — Mid-Track Stream Cutoff Fix & Service Uptime Accuracy",
+  "changelog": "\u2022 Full-Track Playback Fix: Added tail-byte verification on YouTube stream URLs before playback, rotating away from clients capped at ~1 MiB (<1 minute) and maintaining per-track client exclusions\n\u2022 Seamless Mid-Track Recovery: On permanent 403/416/truncation mid-stream failures, PlaybackManager retires the failing client, evicts partial cache entries, re-resolves from a verified fallback client, and resumes from exact position instead of auto-skipping\n\u2022 DataSource & Cache Stability: Fixed conflicting User-Agent and duplicate Accept-Encoding headers, scoped SimpleCache by track and quality key, tuned ExoPlayer buffer targets, handled SocketTimeoutException retries cleanly, and guarded standby pre-arm errors\n\u2022 Accurate Service Uptime: Fixed HTTP 403/404/4xx false-positive ONLINE checks, added HEAD-405 GET Range fallback, replaced dead Tidal/Shazam endpoints, and added a YouTube InnerTube probe",
   "downloadUrl": "https://raw.githubusercontent.com/aftab125-del/UTA-WAVE/main/app-latest.apk",
   "mandatory": false
 }

@@ -30,7 +30,6 @@ data class PlayerClient(
         origin?.let { put("Origin", it) }
         referer?.let { put("Referer", it) }
         put("Accept", "*/*")
-        put("Accept-Encoding", "identity")
     }
 
     companion object {
@@ -102,22 +101,23 @@ data class PlayerClient(
             userAgent = "com.google.ios.youtube/1.02 (Macintosh; Intel Mac OS X 10_15_4) AppleWebKit/605.1.15 (KHTML, like Gecko)"
         )
 
+        fun clientNameForUrl(url: String): String? {
+            val parsed = url.toHttpUrlOrNull()
+            return (parsed?.queryParameter("c") ?: runCatching {
+                Uri.parse(url).getQueryParameter("c")
+            }.getOrNull())?.uppercase(Locale.ROOT)
+        }
+
         /**
          * Resolves the PlayerClient that matches the `c` query parameter in the googlevideo URL.
          */
         fun forStreamUrl(url: String): PlayerClient {
             val parsed = url.toHttpUrlOrNull()
-            val name = (parsed?.queryParameter("c") ?: try {
-                Uri.parse(url).getQueryParameter("c")
-            } catch (e: Exception) {
-                null
-            })?.uppercase(Locale.ROOT) ?: return IOS
+            val name = clientNameForUrl(url) ?: return IOS
 
-            val version = parsed?.queryParameter("cver") ?: try {
+            val version = parsed?.queryParameter("cver") ?: runCatching {
                 Uri.parse(url).getQueryParameter("cver")
-            } catch (e: Exception) {
-                null
-            }
+            }.getOrNull()
 
             return when {
                 name.startsWith("IOS") -> if (version == IOS_RECENT.clientVersion) IOS_RECENT else IOS
@@ -148,5 +148,9 @@ data class PlayerClient(
                 RANGE_BYTES
             }
         }
+
+        fun contentLengthForUrl(url: String): Long? =
+            url.toHttpUrlOrNull()?.queryParameter("clen")?.toLongOrNull()
+                ?: runCatching { Uri.parse(url).getQueryParameter("clen")?.toLongOrNull() }.getOrNull()
     }
 }

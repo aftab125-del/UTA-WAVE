@@ -8,12 +8,13 @@ import androidx.media3.common.Player
  */
 internal object BackgroundPlaybackPolicy {
 
-    const val BUFFER_MIN_MS = 360_000 // 6 minutes ahead buffer
-    const val BUFFER_MAX_MS = 360_000
+    const val BUFFER_MIN_MS = 90_000 // 90s ahead buffer (balanced against byte cap to avoid burst 403s)
+    const val BUFFER_MAX_MS = 180_000
+    const val BUFFER_TARGET_BYTES = 12 * 1024 * 1024
     const val BUFFER_FOR_PLAYBACK_MS = 150
     const val BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 500
-    const val HTTP_CONNECT_TIMEOUT_SECONDS = 30L
-    const val HTTP_READ_TIMEOUT_SECONDS = 30L
+    const val HTTP_CONNECT_TIMEOUT_SECONDS = 20L
+    const val HTTP_READ_TIMEOUT_SECONDS = 25L
     const val WAKELOCK_RENEWAL_INTERVAL_MS = 30L * 60L * 1000L
 
     data class NotificationStateKey(

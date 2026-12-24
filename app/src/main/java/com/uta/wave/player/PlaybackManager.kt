@@ -158,15 +158,26 @@ class PlaybackManager private constructor(private val context: Context) {
     ).build()
 
     private val okHttpDataSourceFactory = OkHttpDataSource.Factory(okHttpStreamClient)
-        .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
 
-    private val chunkedOkHttpFactory = ChunkedDataSource.Factory(
-        upstream = okHttpDataSourceFactory,
+    private val dynamicRawHttpDataSourceFactory = DataSource.Factory {
+        val settings = userPrefs.currentSettings
+        val useCronet = settings.cronetEnabled &&
+            StreamNetworkConfig.proxy == null &&
+            StreamNetworkConfig.ipVersion == IpVersion.AUTO
+        val factory = if (useCronet) (cronetDataSourceFactoryOrNull ?: okHttpDataSourceFactory) else okHttpDataSourceFactory
+        factory.createDataSource()
+    }
+
+    private val chunkedHttpFactory = ChunkedDataSource.Factory(
+        upstream = dynamicRawHttpDataSourceFactory,
         chunkBytes = 1024L * 1024L,
-        onRangeFailure = { _, err ->
-            val is403 = err is HttpDataSource.InvalidResponseCodeException && err.responseCode == 403
-            if (is403) {
-                scope.launch { CipherDeobfuscator.onStreamRejected() }
+        onRangeFailure = { failedUrl, err ->
+            if (PlaybackRecoveryPolicy.isPermanentStreamRejection(err)) {
+                InnerTubeClient.onStreamRefused(failedUrl, _state.value.currentTrack?.videoId)
+                val is403 = err is HttpDataSource.InvalidResponseCodeException && err.responseCode == 403
+                if (is403) {
+                    scope.launch { CipherDeobfuscator.onStreamRejected() }
+                }
             }
         }
     )
@@ -184,15 +195,6 @@ class PlaybackManager private constructor(private val context: Context) {
         }
     }
 
-    private val dynamicHttpDataSourceFactory = DataSource.Factory {
-        val settings = userPrefs.currentSettings
-        val useCronet = settings.cronetEnabled &&
-            StreamNetworkConfig.proxy == null &&
-            StreamNetworkConfig.ipVersion == IpVersion.AUTO
-        val factory = if (useCronet) (cronetDataSourceFactoryOrNull ?: chunkedOkHttpFactory) else chunkedOkHttpFactory
-        factory.createDataSource()
-    }
-
     private val playerCache: SimpleCache? by lazy {
         runCatching {
             val cacheDir = File(context.cacheDir, "player_media_cache")
@@ -204,36 +206,47 @@ class PlaybackManager private constructor(private val context: Context) {
         }.getOrNull()
     }
 
-    private val resolvingHttpDataSourceFactory = ResolvingDataSource.Factory(
-        dynamicHttpDataSourceFactory,
-        object : ResolvingDataSource.Resolver {
-            override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
-                val url = dataSpec.uri.toString()
-                if (url.contains("googlevideo.com")) {
-                    val playerClient = PlayerClient.forStreamUrl(url)
-                    val headers = playerClient.mediaHeaders()
-                    return dataSpec.buildUpon()
-                        .setHttpRequestHeaders(headers)
-                        .build()
-                }
-                return dataSpec
+    private val googlevideoHeaderResolver = object : ResolvingDataSource.Resolver {
+        override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
+            val url = dataSpec.uri.toString()
+            if (url.contains("googlevideo.com", ignoreCase = true)) {
+                val playerClient = PlayerClient.forStreamUrl(url)
+                val headers = playerClient.mediaHeaders()
+                return dataSpec.buildUpon()
+                    .setHttpRequestHeaders(headers)
+                    .build()
             }
+            return dataSpec
         }
-    )
+    }
 
-    private val cachedHttpDataSourceFactory: DataSource.Factory by lazy {
+    private val cachedOrDirectHttpFactory: DataSource.Factory by lazy {
         val cache = playerCache
         if (cache != null) {
             CacheDataSource.Factory()
                 .setCache(cache)
-                .setUpstreamDataSourceFactory(resolvingHttpDataSourceFactory)
+                .setUpstreamDataSourceFactory(chunkedHttpFactory)
                 .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         } else {
-            resolvingHttpDataSourceFactory
+            chunkedHttpFactory
         }
     }
 
-    private val dataSourceFactory = DefaultDataSource.Factory(context, cachedHttpDataSourceFactory)
+    private val resolvingHttpDataSourceFactory by lazy {
+        ResolvingDataSource.Factory(cachedOrDirectHttpFactory, googlevideoHeaderResolver)
+    }
+
+    private val dataSourceFactory by lazy {
+        DefaultDataSource.Factory(context, resolvingHttpDataSourceFactory)
+    }
+
+    // Separate cache-free factory for BeatAnalyzer so it never contends with active player cache locks
+    private val nonCachingDataSourceFactory: DataSource.Factory by lazy {
+        DefaultDataSource.Factory(
+            context,
+            ResolvingDataSource.Factory(chunkedHttpFactory, googlevideoHeaderResolver)
+        )
+    }
 
     val usbAudioDriver = UsbAudioDriver()
     val usbDacManager = UsbDacManager(context, usbAudioDriver)
@@ -375,10 +388,14 @@ class PlaybackManager private constructor(private val context: Context) {
                 BackgroundPlaybackPolicy.BUFFER_FOR_PLAYBACK_MS,
                 BackgroundPlaybackPolicy.BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
             )
-            .setPrioritizeTimeOverSizeThresholds(true)
+            .setTargetBufferBytes(BackgroundPlaybackPolicy.BUFFER_TARGET_BYTES)
+            .setPrioritizeTimeOverSizeThresholds(false)
             .build()
+        val mediaSourceFactory = DefaultMediaSourceFactory(context)
+            .setDataSourceFactory(dataSourceFactory)
+            .setLoadErrorHandlingPolicy(StreamLoadErrorHandlingPolicy())
         val exoPlayer = ExoPlayer.Builder(context, renderersFactory)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory))
+            .setMediaSourceFactory(mediaSourceFactory)
             .setLoadControl(loadControl)
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -467,6 +484,8 @@ class PlaybackManager private constructor(private val context: Context) {
 
     private var progressJob: Job? = null
     private var resolveJob: Job? = null
+    private var recoveryJob: Job? = null
+    private val trackRecoveryAttempts = ConcurrentHashMap<String, Int>()
     private var crossfadeJob: Job? = null
     private var isCrossfading = false
     private var sleepTimerJob: Job? = null
@@ -1141,50 +1160,41 @@ class PlaybackManager private constructor(private val context: Context) {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                if (exoPlayer != primaryPlayerInstance) {
+                    AppLogger.w("Standby pre-arm player error (${error.errorCodeName}), resetting standby without disturbing primary playback")
+                    isPreArming = false
+                    isPreArmed = false
+                    preArmedTrackId = null
+                    preArmJob?.cancel()
+                    preArmJob = null
+                    try {
+                        standbyPlayerInstance.stop()
+                        standbyPlayerInstance.clearMediaItems()
+                        standbyPlayerInstance.volume = 0f
+                    } catch (_: Exception) {}
+                    return
+                }
+
                 val errMsg = "Playback error (${error.errorCodeName}): ${error.message ?: error.localizedMessage}"
                 AppLogger.e(errMsg, error)
 
                 val erroredTrack = _state.value.currentTrack
+                val currentMediaUri = exoPlayer.currentMediaItem?.localConfiguration?.uri?.toString()
+                val httpInfo = PlaybackRecoveryPolicy.extractInvalidHttpCodeAndUrl(error)
+                val failedUrl = httpInfo?.second?.takeIf { it.isNotBlank() } ?: currentMediaUri.orEmpty()
+                val isPermanentRejection = PlaybackRecoveryPolicy.isPermanentStreamRejection(error)
+
                 if (erroredTrack != null) {
                     streamCache.keys
                         .filter { it.startsWith("${erroredTrack.videoId}|") }
                         .forEach { streamCache.remove(it) }
+                    evictMediaCacheForTrack(erroredTrack)
                 }
-                val httpErr = generateSequence<Throwable>(error) { it.cause }
-                    .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
-                    .firstOrNull()
-                if (httpErr?.responseCode == 403) {
+                if (isPermanentRejection && (failedUrl.isNotBlank() || erroredTrack != null)) {
+                    InnerTubeClient.onStreamRefused(failedUrl, erroredTrack?.videoId)
+                }
+                if (httpInfo?.first == 403) {
                     scope.launch { CipherDeobfuscator.onStreamRejected() }
-                }
-
-                // Fallback: If playing a local/downloaded file failed, fall back to streaming online
-                val currentTrack = _state.value.currentTrack
-                val currentMediaUri = exoPlayer.currentMediaItem?.localConfiguration?.uri?.toString()
-                if (currentTrack != null && currentMediaUri?.startsWith("file:") == true &&
-                    !currentTrack.videoId.startsWith("content://") && !currentTrack.videoId.startsWith("file:")
-                ) {
-                    AppLogger.w("Offline file playback failed, falling back to online streaming for \"${currentTrack.title}\"")
-                    scope.launch {
-                        val onlineUrl = resolveAndCacheStreamUrl(currentTrack.videoId)
-                        if (onlineUrl != null) {
-                            val mediaMetadata = MediaMetadata.Builder()
-                                .setTitle(currentTrack.title)
-                                .setArtist(currentTrack.artist)
-                                .setAlbumTitle(currentTrack.album ?: "")
-                                .setArtworkUri(android.net.Uri.parse(currentTrack.artworkUrl))
-                                .setIsPlayable(true)
-                                .build()
-                            val mediaItem = MediaItem.Builder()
-                                .setUri(onlineUrl)
-                                .setMediaId(currentTrack.id)
-                                .setMediaMetadata(mediaMetadata)
-                                .build()
-                            exoPlayer.setMediaItem(mediaItem)
-                            exoPlayer.prepare()
-                            exoPlayer.play()
-                            return@launch
-                        }
-                    }
                 }
 
                 fun reportOrSkipStreamError() {
@@ -1214,57 +1224,94 @@ class PlaybackManager private constructor(private val context: Context) {
                     }
                 }
 
-                // Fallback: If online YouTube stream failed, try Monochrome FLAC / JioSaavn AAC once
-                val mediaUriStr = currentMediaUri.orEmpty()
-                val alreadyExtraSource = mediaUriStr.contains("monochrome.st", ignoreCase = true) ||
-                    mediaUriStr.contains("saavncdn.com", ignoreCase = true)
-                val prefsSnapshot = userPrefs.settingsFlow.value
-                if (currentTrack != null &&
-                    !mediaUriStr.startsWith("file:") &&
-                    !mediaUriStr.startsWith("content:") &&
-                    !alreadyExtraSource &&
-                    ExtraSourcePolicy.canUseFallbackSources(
-                        dataSaverEnabled = prefsSnapshot.dataSaverEnabled,
-                        enableMonochrome = prefsSnapshot.enableMonochrome,
-                        enableJioSaavn = prefsSnapshot.enableJioSaavn
-                    )
+                // Fallback: If playing a local/downloaded file failed, fall back to streaming online
+                val currentTrack = _state.value.currentTrack
+                if (currentTrack != null && currentMediaUri?.startsWith("file:") == true &&
+                    !currentTrack.videoId.startsWith("content://") && !currentTrack.videoId.startsWith("file:")
                 ) {
-                    AppLogger.w("YouTube stream error (${error.errorCodeName}), attempting ExtraAudioSources fallback for \"${currentTrack.title}\"")
-                    scope.launch {
-                        val extra = withTimeoutOrNull(9_000L) {
-                            ExtraAudioSources.resolveStream(
-                                title = currentTrack.title,
-                                artist = currentTrack.artist,
-                                enableMonochrome = prefsSnapshot.enableMonochrome,
-                                enableJioSaavn = prefsSnapshot.enableJioSaavn
-                            )
-                        }
-                        if (extra != null) {
-                            val label = "${extra.qualityLabel} • ${extra.sourceName}"
-                            setCachedStreamUrl(currentTrack.videoId, extra.url, currentPlaybackStreamKeyTag(), label)
-                            val resumeAtMs = exoPlayer.currentPosition.coerceAtLeast(0L)
-                            val mediaMetadata = MediaMetadata.Builder()
-                                .setTitle(currentTrack.title)
-                                .setArtist(currentTrack.artist)
-                                .setAlbumTitle(currentTrack.album ?: "")
-                                .setArtworkUri(android.net.Uri.parse(currentTrack.artworkUrl))
-                                .setIsPlayable(true)
-                                .build()
-                            val mediaItem = MediaItem.Builder()
-                                .setUri(extra.url)
-                                .setMediaId(currentTrack.id)
-                                .setMediaMetadata(mediaMetadata)
-                                .build()
-                            _state.update { it.copy(activeSourceLabel = label, error = null) }
+                    AppLogger.w("Offline file playback failed, falling back to online streaming for \"${currentTrack.title}\"")
+                    val wasPlayingOrWantedPlay = exoPlayer.playWhenReady || _state.value.isPlaying
+                    recoveryJob?.cancel()
+                    recoveryJob = scope.launch {
+                        val entry = resolveAndCacheStream(
+                            videoId = currentTrack.videoId,
+                            track = currentTrack,
+                            bypassInMemoryCache = true
+                        )
+                        if (_state.value.currentTrack?.id != currentTrack.id) return@launch
+                        if (entry != null) {
+                            val mediaItem = buildTrackMediaItem(currentTrack, entry.url)
+                            _state.update { it.copy(activeSourceLabel = entry.sourceLabel, error = null) }
                             exoPlayer.setMediaItem(mediaItem)
                             exoPlayer.prepare()
-                            if (resumeAtMs > 0L) exoPlayer.seekTo(resumeAtMs)
-                            exoPlayer.play()
+                            if (wasPlayingOrWantedPlay) exoPlayer.play()
                             return@launch
                         }
                         reportOrSkipStreamError()
                     }
                     return
+                }
+
+                // Mid-track online stream recovery: retire rejected client, re-resolve fresh URL, and resume from position
+                val resumePosMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                val mediaUriStr = currentMediaUri.orEmpty()
+                val alreadyExtraSource = mediaUriStr.contains("monochrome.st", ignoreCase = true) ||
+                    mediaUriStr.contains("saavncdn.com", ignoreCase = true)
+
+                if (currentTrack != null) {
+                    val attempt = trackRecoveryAttempts[currentTrack.id] ?: 0
+                    if (PlaybackRecoveryPolicy.shouldAttemptTrackRecovery(attempt, currentTrack.videoId)) {
+                        trackRecoveryAttempts[currentTrack.id] = attempt + 1
+                        val nextAttemptNum = attempt + 1
+                        val retiredClient = if (isPermanentRejection || attempt >= 1) {
+                            InnerTubeClient.onStreamRefused(failedUrl, currentTrack.videoId)
+                        } else {
+                            null
+                        }
+                        AppLogger.w(
+                            "Attempting mid-track recovery ($nextAttemptNum/${PlaybackRecoveryPolicy.MAX_RECOVERY_ATTEMPTS_PER_TRACK}) " +
+                                "for \"${currentTrack.title}\" at ${resumePosMs}ms" +
+                                (retiredClient?.let { " (retired=$it)" } ?: "")
+                        )
+                        val wasPlayingOrWantedPlay = exoPlayer.playWhenReady || _state.value.isPlaying
+                        _state.update { it.copy(isBuffering = true, isResolving = true, error = null) }
+                        recoveryJob?.cancel()
+                        recoveryJob = scope.launch {
+                            try {
+                                delay(250L * nextAttemptNum)
+                                if (_state.value.currentTrack?.id != currentTrack.id) return@launch
+                                val recovered = resolveAndCacheStream(
+                                    videoId = currentTrack.videoId,
+                                    track = currentTrack,
+                                    bypassInMemoryCache = true,
+                                    forceRefreshVisitor = attempt >= 1,
+                                    allowExtraSources = !alreadyExtraSource
+                                )
+                                if (_state.value.currentTrack?.id != currentTrack.id) return@launch
+                                if (recovered != null) {
+                                    val mediaItem = buildTrackMediaItem(currentTrack, recovered.url)
+                                    _state.update { it.copy(activeSourceLabel = recovered.sourceLabel, error = null) }
+                                    primaryPlayerInstance.setMediaItem(mediaItem)
+                                    if (resumePosMs > 0L) {
+                                        primaryPlayerInstance.seekTo(resumePosMs)
+                                    }
+                                    primaryPlayerInstance.prepare()
+                                    if (wasPlayingOrWantedPlay) {
+                                        primaryPlayerInstance.play()
+                                    }
+                                    AppLogger.i("▶ Recovered playback for \"${currentTrack.title}\" at ${resumePosMs}ms")
+                                    return@launch
+                                }
+                                reportOrSkipStreamError()
+                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                throw ce
+                            } catch (t: Throwable) {
+                                AppLogger.e("Mid-track recovery failed for \"${currentTrack.title}\"", t)
+                                reportOrSkipStreamError()
+                            }
+                        }
+                        return
+                    }
                 }
 
                 reportOrSkipStreamError()
@@ -1638,7 +1685,7 @@ class PlaybackManager private constructor(private val context: Context) {
                     else -> {
                         val url = resolveAndCacheStreamUrl(track.videoId, track)
                         if (url != null) {
-                            BeatAnalyzer.analyzeDataSource(dataSourceFactory, url, context.cacheDir)
+                            BeatAnalyzer.analyzeDataSource(nonCachingDataSourceFactory, url, context.cacheDir)
                         } else null
                     }
                 }
@@ -1779,19 +1826,7 @@ class PlaybackManager private constructor(private val context: Context) {
                 }
 
                 withContext(Dispatchers.Main) {
-                    val mediaMetadata = MediaMetadata.Builder()
-                        .setTitle(nextTrack.title)
-                        .setArtist(nextTrack.artist)
-                        .setAlbumTitle(nextTrack.album ?: "")
-                        .setArtworkUri(android.net.Uri.parse(nextTrack.artworkUrl))
-                        .setIsPlayable(true)
-                        .build()
-
-                    val mediaItem = MediaItem.Builder()
-                        .setUri(streamUrl)
-                        .setMediaId(nextTrack.id)
-                        .setMediaMetadata(mediaMetadata)
-                        .build()
+                    val mediaItem = buildTrackMediaItem(nextTrack, streamUrl)
 
                     standbyPlayerInstance.volume = 0f
                     standbyPlayerInstance.playWhenReady = false
@@ -1862,19 +1897,7 @@ class PlaybackManager private constructor(private val context: Context) {
                     return@launch
                 }
 
-                val mediaMetadata = MediaMetadata.Builder()
-                    .setTitle(nextTrack.title)
-                    .setArtist(nextTrack.artist)
-                    .setAlbumTitle(nextTrack.album ?: "")
-                    .setArtworkUri(android.net.Uri.parse(nextTrack.artworkUrl))
-                    .setIsPlayable(true)
-                    .build()
-
-                val mediaItem = MediaItem.Builder()
-                    .setUri(streamUrl)
-                    .setMediaId(nextTrack.id)
-                    .setMediaMetadata(mediaMetadata)
-                    .build()
+                val mediaItem = buildTrackMediaItem(nextTrack, streamUrl)
 
                 standbyPlayerInstance.volume = 0f
                 standbyPlayerInstance.playWhenReady = false
@@ -2146,10 +2169,13 @@ class PlaybackManager private constructor(private val context: Context) {
 
         val settings = userPrefs.settingsFlow.value
 
-        // Cancel any active crossfade, pre-arm, or in-flight sleep fade
+        // Cancel any active crossfade, pre-arm, recovery, or in-flight sleep fade
         if (isSleepTimerFading) {
             sleepFadeJob?.cancel()
         }
+        recoveryJob?.cancel()
+        recoveryJob = null
+        trackRecoveryAttempts.clear()
         cancelCrossfade()
         requestAppAudioFocus()
 
@@ -2322,19 +2348,7 @@ class PlaybackManager private constructor(private val context: Context) {
             if (streamUrl != null) {
                 _state.update { it.copy(activeSourceLabel = resolvedEntry.sourceLabel) }
                 AppLogger.i("â–¶ Resolved stream URL (${streamUrl.take(65)}...), setting ExoPlayer...")
-                val mediaMetadata = MediaMetadata.Builder()
-                    .setTitle(track.title)
-                    .setArtist(track.artist)
-                    .setAlbumTitle(track.album ?: "")
-                    .setArtworkUri(android.net.Uri.parse(track.artworkUrl))
-                    .setIsPlayable(true)
-                    .build()
-
-                val mediaItem = MediaItem.Builder()
-                    .setUri(streamUrl)
-                    .setMediaId(track.id)
-                    .setMediaMetadata(mediaMetadata)
-                    .build()
+                val mediaItem = buildTrackMediaItem(track, streamUrl)
 
                 primaryPlayerInstance.volume = getTargetNormalizationVolume(settings)
                 primaryPlayerInstance.setMediaItem(mediaItem)
@@ -2504,6 +2518,8 @@ class PlaybackManager private constructor(private val context: Context) {
     }
 
     fun next() {
+        recoveryJob?.cancel()
+        recoveryJob = null
         cancelCrossfade()
         wakeLockHelper.acquireTransitionLock(45_000L)
         val sync = waveSyncManager
@@ -2543,6 +2559,8 @@ class PlaybackManager private constructor(private val context: Context) {
     }
 
     fun previous() {
+        recoveryJob?.cancel()
+        recoveryJob = null
         cancelCrossfade()
         wakeLockHelper.acquireTransitionLock(45_000L)
         val sync = waveSyncManager
@@ -2633,6 +2651,9 @@ class PlaybackManager private constructor(private val context: Context) {
             )
         }
 
+        recoveryJob?.cancel()
+        recoveryJob = null
+        trackRecoveryAttempts.clear()
         resolveJob?.cancel()
         resolveJob = scope.launch {
             val videoId = track.videoId
@@ -2641,19 +2662,7 @@ class PlaybackManager private constructor(private val context: Context) {
 
             if (streamUrl != null) {
                 _state.update { it.copy(activeSourceLabel = resolvedEntry.sourceLabel) }
-                val mediaMetadata = MediaMetadata.Builder()
-                    .setTitle(track.title)
-                    .setArtist(track.artist)
-                    .setAlbumTitle(track.album ?: "")
-                    .setArtworkUri(android.net.Uri.parse(track.artworkUrl))
-                    .setIsPlayable(true)
-                    .build()
-
-                val mediaItem = MediaItem.Builder()
-                    .setUri(streamUrl)
-                    .setMediaId(track.id)
-                    .setMediaMetadata(mediaMetadata)
-                    .build()
+                val mediaItem = buildTrackMediaItem(track, streamUrl)
 
                 primaryPlayerInstance.setMediaItem(mediaItem)
                 primaryPlayerInstance.prepare()
@@ -3434,17 +3443,35 @@ class PlaybackManager private constructor(private val context: Context) {
         return "$quality|${settings.playbackEngine.uppercase()}|opus=${settings.forceOpus}|mono=$monoFlag|saavn=${settings.enableJioSaavn}|ext=${settings.preferExtensionAudio}:$extCount:${settings.preferredAudioAddonId}|mod=$modSig"
     }
 
-    private suspend fun resolveAndCacheStreamUrl(videoId: String, track: TrackItem? = null): String? {
-        return resolveAndCacheStream(videoId, track)?.url
+    private suspend fun resolveAndCacheStreamUrl(
+        videoId: String,
+        track: TrackItem? = null,
+        bypassCache: Boolean = false,
+        forceRefreshVisitor: Boolean = false
+    ): String? {
+        return resolveAndCacheStream(
+            videoId = videoId,
+            track = track,
+            bypassInMemoryCache = bypassCache,
+            forceRefreshVisitor = forceRefreshVisitor
+        )?.url
     }
 
-    private suspend fun resolveAndCacheStream(videoId: String, track: TrackItem? = null): ResolvedStreamEntry? {
+    private suspend fun resolveAndCacheStream(
+        videoId: String,
+        track: TrackItem? = null,
+        bypassInMemoryCache: Boolean = false,
+        forceRefreshVisitor: Boolean = false,
+        allowExtraSources: Boolean = true
+    ): ResolvedStreamEntry? {
         val settings = userPrefs.settingsFlow.value
         val qualityTag = currentPlaybackQualityTag()
         val cacheKeyTag = currentPlaybackStreamKeyTag()
         val cacheKey = "$videoId|$cacheKeyTag"
-        getCachedStreamUrl(videoId, cacheKeyTag)?.let { cachedUrl ->
-            return ResolvedStreamEntry(cachedUrl, sourceLabelCache[cacheKey])
+        if (!bypassInMemoryCache) {
+            getCachedStreamUrl(videoId, cacheKeyTag)?.let { cachedUrl ->
+                return ResolvedStreamEntry(cachedUrl, sourceLabelCache[cacheKey])
+            }
         }
 
         val resolvedTrack = track
@@ -3515,7 +3542,7 @@ class PlaybackManager private constructor(private val context: Context) {
             if (hasModules) tryModuleResolve()?.let { return it }
         }
 
-        if (resolvedTrack != null && ExtraSourcePolicy.shouldPreferMonochromeFirst(
+        if (allowExtraSources && resolvedTrack != null && ExtraSourcePolicy.shouldPreferMonochromeFirst(
                 dataSaverEnabled = settings.dataSaverEnabled,
                 enableMonochrome = settings.enableMonochrome,
                 preferMonochromeLossless = settings.preferMonochromeLossless,
@@ -3542,7 +3569,8 @@ class PlaybackManager private constructor(private val context: Context) {
             videoId = videoId,
             qualityTag = qualityTag,
             engineMode = settings.playbackEngine,
-            forceOpus = settings.forceOpus
+            forceOpus = settings.forceOpus,
+            forceRefreshVisitor = forceRefreshVisitor
         )?.let { url ->
             setCachedStreamUrl(videoId, url, cacheKeyTag, null)
             return ResolvedStreamEntry(url, null)
@@ -3553,7 +3581,7 @@ class PlaybackManager private constructor(private val context: Context) {
             if (hasModules) tryModuleResolve()?.let { return it }
         }
 
-        if (resolvedTrack != null && ExtraSourcePolicy.canUseFallbackSources(
+        if (allowExtraSources && resolvedTrack != null && ExtraSourcePolicy.canUseFallbackSources(
                 dataSaverEnabled = settings.dataSaverEnabled,
                 enableMonochrome = settings.enableMonochrome,
                 enableJioSaavn = settings.enableJioSaavn
@@ -3576,6 +3604,48 @@ class PlaybackManager private constructor(private val context: Context) {
         }
 
         return null
+    }
+
+    private fun buildTrackMediaItem(track: TrackItem, streamUrl: String): MediaItem {
+        val artworkUri = track.artworkUrl.takeIf { it.isNotBlank() }?.let { raw ->
+            runCatching { android.net.Uri.parse(raw) }.getOrNull()
+        }
+        val mediaMetadata = MediaMetadata.Builder()
+            .setTitle(track.title)
+            .setArtist(track.artist)
+            .setAlbumTitle(track.album ?: "")
+            .setArtworkUri(artworkUri)
+            .setIsPlayable(true)
+            .build()
+        val cacheKey = PlaybackRecoveryPolicy.trackCacheKey(
+            trackId = track.id,
+            videoId = track.videoId,
+            streamKeyTag = currentPlaybackStreamKeyTag()
+        )
+        return MediaItem.Builder()
+            .setUri(streamUrl)
+            .setMediaId(track.id)
+            .apply { cacheKey?.let(::setCustomCacheKey) }
+            .setMediaMetadata(mediaMetadata)
+            .build()
+    }
+
+    private fun evictMediaCacheForTrack(track: TrackItem) {
+        val cache = playerCache ?: return
+        val expectedKey = PlaybackRecoveryPolicy.trackCacheKey(
+            trackId = track.id,
+            videoId = track.videoId,
+            streamKeyTag = currentPlaybackStreamKeyTag()
+        )
+        runCatching {
+            if (expectedKey != null) {
+                cache.removeResource(expectedKey)
+            }
+            val idPrefix = "${track.id}|"
+            val vidPrefix = "${track.videoId}|"
+            cache.keys.filter { it.startsWith(idPrefix) || it.startsWith(vidPrefix) }
+                .forEach { cache.removeResource(it) }
+        }
     }
 
     private fun getCachedStreamUrl(videoId: String, qualityTag: String = currentPlaybackStreamKeyTag()): String? {
@@ -3901,6 +3971,8 @@ class PlaybackManager private constructor(private val context: Context) {
             }
 
             override fun pauseLocalForRemoteControl() {
+                recoveryJob?.cancel()
+                recoveryJob = null
                 cancelCrossfade()
                 stopProgressTracker()
                 try {
@@ -3954,6 +4026,8 @@ class PlaybackManager private constructor(private val context: Context) {
         silenceSkipJob?.cancel()
         sleepTimerJob?.cancel()
         sleepFadeJob?.cancel()
+        recoveryJob?.cancel()
+        recoveryJob = null
         resolveJob?.cancel()
         cancelCrossfade()
         bluetoothDeviceCallback?.let {

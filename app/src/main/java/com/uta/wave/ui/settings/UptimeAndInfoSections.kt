@@ -74,6 +74,52 @@ data class ServiceHealthItem(
     enum class HealthState { CHECKING, ONLINE, OFFLINE }
 }
 
+internal object ServiceHealthPolicy {
+    fun isHealthyHttpStatus(code: Int): Boolean = code in 200..399
+
+    fun shouldRetryHeadWithRangeGet(code: Int): Boolean = code == 405 || code == 501
+
+    fun defaultServices(): List<ServiceHealthItem> = listOf(
+        ServiceHealthItem("Streaming Catalog", "YouTube Music", "https://music.youtube.com"),
+        ServiceHealthItem("Streaming Catalog", "YouTube InnerTube Player", "https://www.youtube.com/generate_204"),
+        ServiceHealthItem("Motion Canvas", "Apple Music & Archive", "https://itunes.apple.com/search?term=music&limit=1"),
+        ServiceHealthItem("Motion Canvas", "Tidal Catalog", "https://listen.tidal.com"),
+        ServiceHealthItem("Synchronized Lyrics", "LRCLIB", "https://lrclib.net/api/search?q=test"),
+        ServiceHealthItem("Synchronized Lyrics", "BetterLyrics", "https://lyrics-api.boidu.dev"),
+        ServiceHealthItem("Synchronized Lyrics", "SimpMusic Lyrics", "https://api-lyrics.simpmusic.org"),
+        ServiceHealthItem("Synchronized Lyrics", "KuGou Lyrics", "https://lyrics.kugou.com"),
+        ServiceHealthItem("Scrobbling & Discovery", "ListenBrainz", "https://api.listenbrainz.org/1/validate-token"),
+        ServiceHealthItem("Fingerprint", "Shazam Match API", "https://www.shazam.com"),
+        ServiceHealthItem("Releases", "GitHub Releases API", "https://raw.githubusercontent.com/aftab125-del/UTA-WAVE/main/version.json")
+    )
+
+    internal fun probeEndpoint(client: OkHttpClient, endpoint: String): Pair<Boolean, String> {
+        return try {
+            val headReq = Request.Builder()
+                .url(endpoint)
+                .head()
+                .header("User-Agent", "UTA-wave-HealthCheck/1.2")
+                .build()
+            val headCode = client.newCall(headReq).execute().use { it.code }
+            if (shouldRetryHeadWithRangeGet(headCode)) {
+                val getReq = Request.Builder()
+                    .url(endpoint)
+                    .get()
+                    .header("Range", "bytes=0-0")
+                    .header("User-Agent", "UTA-wave-HealthCheck/1.2")
+                    .build()
+                client.newCall(getReq).execute().use { getResp ->
+                    isHealthyHttpStatus(getResp.code) to "HTTP ${getResp.code}"
+                }
+            } else {
+                isHealthyHttpStatus(headCode) to "HTTP $headCode"
+            }
+        } catch (_: Exception) {
+            false to "Unreachable"
+        }
+    }
+}
+
 private val UptimeOkHttp by lazy {
     OkHttpClient.Builder()
         .connectTimeout(6, TimeUnit.SECONDS)
@@ -85,18 +131,9 @@ private val UptimeOkHttp by lazy {
 fun ServiceUptimeSettingsSection() {
     var refreshTrigger by remember { mutableIntStateOf(0) }
     val services = remember {
-        mutableStateListOf(
-            ServiceHealthItem("Streaming Catalog", "YouTube Music", "https://music.youtube.com"),
-            ServiceHealthItem("Motion Canvas", "Apple Music & Archive", "https://itunes.apple.com/search?term=music&limit=1"),
-            ServiceHealthItem("Motion Canvas", "Tidal Catalog", "https://api.tidal.com/v1/"),
-            ServiceHealthItem("Synchronized Lyrics", "LRCLIB", "https://lrclib.net/api/search?q=test"),
-            ServiceHealthItem("Synchronized Lyrics", "BetterLyrics", "https://lyrics-api.boidu.dev"),
-            ServiceHealthItem("Synchronized Lyrics", "SimpMusic Lyrics", "https://api-lyrics.simpmusic.org"),
-            ServiceHealthItem("Synchronized Lyrics", "KuGou Lyrics", "https://lyrics.kugou.com"),
-            ServiceHealthItem("Scrobbling & Discovery", "ListenBrainz", "https://api.listenbrainz.org/1/validate-token"),
-            ServiceHealthItem("Fingerprint", "Shazam Match API", "https://amp.shazam.com"),
-            ServiceHealthItem("Releases", "GitHub Releases API", "https://raw.githubusercontent.com/aftab125-del/UTA-WAVE/main/version.json")
-        )
+        mutableStateListOf<ServiceHealthItem>().apply {
+            addAll(ServiceHealthPolicy.defaultServices())
+        }
     }
 
     LaunchedEffect(refreshTrigger) {
@@ -108,19 +145,7 @@ fun ServiceUptimeSettingsSection() {
             for (idx in services.indices) {
                 val item = services[idx]
                 val started = System.currentTimeMillis()
-                val (online, codeText) = try {
-                    val req = Request.Builder()
-                        .url(item.endpoint)
-                        .head()
-                        .header("User-Agent", "UTA-wave-HealthCheck/1.2")
-                        .build()
-                    UptimeOkHttp.newCall(req).execute().use { resp ->
-                        val ok = resp.code in 200..499
-                        ok to "HTTP ${resp.code}"
-                    }
-                } catch (_: Exception) {
-                    false to "Unreachable"
-                }
+                val (online, codeText) = ServiceHealthPolicy.probeEndpoint(UptimeOkHttp, item.endpoint)
                 val elapsed = (System.currentTimeMillis() - started).coerceAtLeast(1L)
                 withContext(Dispatchers.Main) {
                     services[idx] = item.copy(
