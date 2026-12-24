@@ -310,7 +310,10 @@ fun FullscreenPlayerSheet(
         miniPlayerBackgroundStyle = settings.miniplayerBackgroundStyle,
         config = glassConfig
     )
-    val playerBackdrop = rememberLayerBackdrop { drawRect(Color.Black) }
+    val playerBackdrop = rememberLayerBackdrop {
+        drawRect(Color.Black)
+        drawContent()
+    }
 
     val clearArtworkAlpha by animateFloatAsState(
         targetValue = if (showLyrics) 0f else 1f,
@@ -2229,9 +2232,10 @@ private fun PlayerVisualModePill(
     glassConfig: com.uta.wave.ui.components.GlassEffectConfig,
     modifier: Modifier = Modifier
 ) {
-    val pillShape = RoundedCornerShape(28.dp)
+    val pillShape = RoundedCornerShape(percent = 50)
     val containerModifier = if (useGlass) {
         modifier
+            .clip(pillShape)
             .liquidGlass(
                 config = playerOverlayPillGlassConfig(glassConfig),
                 shape = pillShape
@@ -2241,14 +2245,14 @@ private fun PlayerVisualModePill(
             .shadow(
                 elevation = 14.dp,
                 shape = pillShape,
-                spotColor = Color.Black.copy(alpha = 0.45f)
+                spotColor = Color.Black.copy(alpha = 0.40f)
             )
             .clip(pillShape)
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0x382A2A2A),
-                        Color(0x2B141414)
+                        Color.White.copy(alpha = 0.20f),
+                        Color.White.copy(alpha = 0.08f)
                     )
                 )
             )
@@ -2256,8 +2260,8 @@ private fun PlayerVisualModePill(
                 width = 1.dp,
                 brush = Brush.verticalGradient(
                     listOf(
-                        Color.White.copy(alpha = 0.30f),
-                        Color.White.copy(alpha = 0.10f)
+                        Color.White.copy(alpha = 0.36f),
+                        Color.White.copy(alpha = 0.12f)
                     )
                 ),
                 shape = pillShape

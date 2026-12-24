@@ -116,16 +116,16 @@ internal fun shouldUsePlayerPillGlass(
 }
 
 /**
- * Lightens adaptive dark tint opacity for the floating player overlay pill so album art and Live
- * Canvas refract cleanly like crystal glass without turning into a heavy dark bar over bright art.
+ * Uses a light frosted crystal glaze for the floating player overlay pill when adaptive tint is
+ * active so album artwork and Live Canvas refract brightly like Echo/iOS Liquid Glass.
  */
 internal fun playerOverlayPillGlassConfig(config: GlassEffectConfig): GlassEffectConfig {
-    val lightenedOpacity = (config.surfaceOpacity * 0.34f).coerceIn(0.06f, 0.16f)
+    val lightenedOpacity = (config.surfaceOpacity * 0.25f).coerceIn(0.06f, 0.12f)
     return if (config.surfaceTintColor.isSpecified) {
         config.copy(surfaceOpacity = lightenedOpacity)
     } else {
         config.copy(
-            surfaceTintColor = Color(0xFF1A1A1A),
+            surfaceTintColor = Color.White,
             surfaceOpacity = lightenedOpacity
         )
     }

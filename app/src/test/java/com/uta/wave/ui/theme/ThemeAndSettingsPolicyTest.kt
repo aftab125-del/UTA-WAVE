@@ -124,12 +124,12 @@ class ThemeAndSettingsPolicyTest {
         )
 
         val lightened = playerOverlayPillGlassConfig(defaultCfg)
-        assertEquals(0.136f, lightened.surfaceOpacity, 0.001f)
-        assertEquals(Color(0xFF1A1A1A), lightened.surfaceTintColor)
+        assertEquals(0.10f, lightened.surfaceOpacity, 0.001f)
+        assertEquals(Color.White, lightened.surfaceTintColor)
 
         val highOpacityCfg = GlassEffectConfig(globalEnabled = true, surfaceOpacity = 0.9f, surfaceTintColor = Color(0xFF223344))
         val clamped = playerOverlayPillGlassConfig(highOpacityCfg)
-        assertEquals(0.16f, clamped.surfaceOpacity, 0.001f)
+        assertEquals(0.12f, clamped.surfaceOpacity, 0.001f)
         assertEquals(Color(0xFF223344), clamped.surfaceTintColor)
 
         val lowOpacityCfg = GlassEffectConfig(globalEnabled = true, surfaceOpacity = 0.05f)
