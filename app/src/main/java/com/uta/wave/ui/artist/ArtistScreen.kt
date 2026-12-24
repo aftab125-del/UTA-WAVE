@@ -148,7 +148,7 @@ fun ArtistScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF0F0A12))
+            .background(Color(0xFF0D0D0D))
     ) {
         when {
             isLoading -> {
@@ -158,7 +158,7 @@ fun ArtistScreen(
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(
-                            color = Color(0xFFF3D7EC),
+                            color = Color(0xFFEAEAEA),
                             strokeWidth = 3.dp
                         )
                         Spacer(modifier = Modifier.height(16.dp))
@@ -188,9 +188,9 @@ fun ArtistScreen(
                         Spacer(modifier = Modifier.height(12.dp))
                         Button(
                             onClick = onBack,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF3D7EC))
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEAEAEA))
                         ) {
-                            Text(text = "Go Back", color = Color(0xFF3B1E38))
+                            Text(text = "Go Back", color = Color(0xFF111111))
                         }
                     }
                 }
@@ -221,7 +221,7 @@ fun ArtistScreen(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .background(Color(0xFF261D2B))
+                                        .background(Color(0xFF242424))
                                 )
                             }
 
@@ -245,8 +245,8 @@ fun ArtistScreen(
                                             colors = listOf(
                                                 Color.Black.copy(alpha = 0.35f),
                                                 Color.Transparent,
-                                                Color(0xFF0F0A12).copy(alpha = 0.85f),
-                                                Color(0xFF0F0A12)
+                                                Color(0xFF0D0D0D).copy(alpha = 0.85f),
+                                                Color(0xFF0D0D0D)
                                             )
                                         )
                                     )
@@ -300,7 +300,7 @@ fun ArtistScreen(
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = 14.sp
                                         ),
-                                        color = Color(0xFFF3D7EC)
+                                        color = Color(0xFFEAEAEA)
                                     )
                                 }
                             }
@@ -326,7 +326,7 @@ fun ArtistScreen(
                                             onPlayTrack(page.topSongs[0], page.topSongs)
                                         }
                                     },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF3D7EC)),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEAEAEA)),
                                     shape = RoundedCornerShape(24.dp),
                                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                                     modifier = Modifier.weight(1f)
@@ -334,13 +334,13 @@ fun ArtistScreen(
                                     Icon(
                                         imageVector = Icons.Default.PlayArrow,
                                         contentDescription = null,
-                                        tint = Color(0xFF3B1E38),
+                                        tint = Color(0xFF111111),
                                         modifier = Modifier.size(22.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = "Play Top Songs",
-                                        color = Color(0xFF3B1E38),
+                                        color = Color(0xFF111111),
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 14.sp
                                     )
@@ -351,7 +351,7 @@ fun ArtistScreen(
                                     modifier = Modifier
                                         .size(46.dp)
                                         .clip(CircleShape)
-                                        .background(Color(0xFF261D2B))
+                                        .background(Color(0xFF242424))
                                         .clickable {
                                             if (page.topSongs.isNotEmpty()) {
                                                 val shuffled = page.topSongs.shuffled()
@@ -375,7 +375,7 @@ fun ArtistScreen(
                                         .clip(RoundedCornerShape(24.dp))
                                         .background(
                                             if (isSubscribed) Color(0xFF4ADE80).copy(alpha = 0.16f)
-                                            else Color(0xFF261D2B)
+                                            else Color(0xFF242424)
                                         )
                                         .border(
                                             1.dp,
@@ -556,10 +556,10 @@ fun ArtistScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showBioDialog = false }) {
-                    Text(text = "Close", color = Color(0xFFF3D7EC))
+                    Text(text = "Close", color = Color(0xFFEAEAEA))
                 }
             },
-            containerColor = Color(0xFF1E1724)
+            containerColor = Color(0xFF181818)
         )
     }
 }
@@ -584,7 +584,7 @@ private fun ArtistSongRow(
         Text(
             text = "$index",
             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-            color = if (isCurrent) Color(0xFFF3D7EC) else TextMuted,
+            color = if (isCurrent) Color(0xFFEAEAEA) else TextMuted,
             modifier = Modifier.width(26.dp)
         )
 
@@ -592,7 +592,7 @@ private fun ArtistSongRow(
             modifier = Modifier
                 .size(46.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF1E1724)),
+                .background(Color(0xFF181818)),
             contentAlignment = Alignment.Center
         ) {
             if (track.artworkUrl.isNotBlank()) {
@@ -621,7 +621,7 @@ private fun ArtistSongRow(
                     Icon(
                         imageVector = Icons.Default.Equalizer,
                         contentDescription = "Playing",
-                        tint = Color(0xFFF3D7EC),
+                        tint = Color(0xFFEAEAEA),
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -637,7 +637,7 @@ private fun ArtistSongRow(
                     fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
                     fontSize = 14.sp
                 ),
-                color = if (isCurrent) Color(0xFFF3D7EC) else TextPrimary,
+                color = if (isCurrent) Color(0xFFEAEAEA) else TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -675,7 +675,7 @@ private fun AlbumCardItem(
                 .size(135.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .shadow(8.dp, RoundedCornerShape(14.dp))
-                .background(Color(0xFF1E1724))
+                .background(Color(0xFF181818))
         ) {
             if (!album.artworkUrl.isNullOrBlank()) {
                 AsyncImage(
@@ -729,7 +729,7 @@ private fun ArtistAvatarCard(
                 .size(86.dp)
                 .clip(CircleShape)
                 .shadow(6.dp, CircleShape)
-                .background(Color(0xFF1E1724))
+                .background(Color(0xFF181818))
         ) {
             if (!artist.artworkUrl.isNullOrBlank()) {
                 AsyncImage(

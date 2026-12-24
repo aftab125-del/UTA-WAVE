@@ -63,7 +63,7 @@ fun DownloadQualityBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF221A24),
+        containerColor = Color(0xFF222222),
         scrimColor = Color.Black.copy(alpha = 0.65f),
         dragHandle = null,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
@@ -90,7 +90,7 @@ fun DownloadQualityBottomSheet(
                 Icon(
                     imageVector = Icons.Default.Download,
                     contentDescription = null,
-                    tint = Color(0xFFF2AEC7),
+                    tint = Color(0xFFEAEAEA),
                     modifier = Modifier.size(24.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))
@@ -124,12 +124,12 @@ fun DownloadQualityBottomSheet(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
                             .background(
-                                if (isSelected) Color(0xFFF2AEC7).copy(alpha = 0.15f)
+                                if (isSelected) Color(0xFFEAEAEA).copy(alpha = 0.15f)
                                 else Color.White.copy(alpha = 0.05f)
                             )
                             .border(
                                 width = if (isSelected) 1.5.dp else 1.dp,
-                                color = if (isSelected) Color(0xFFF2AEC7) else Color.White.copy(alpha = 0.10f),
+                                color = if (isSelected) Color(0xFFEAEAEA) else Color.White.copy(alpha = 0.10f),
                                 shape = RoundedCornerShape(16.dp)
                             )
                             .clickable { selectedQuality = quality }
@@ -151,7 +151,7 @@ fun DownloadQualityBottomSheet(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
                                         .background(
-                                            if (isSelected) Color(0xFFF2AEC7)
+                                            if (isSelected) Color(0xFFEAEAEA)
                                             else Color.White.copy(alpha = 0.15f)
                                         )
                                         .padding(horizontal = 6.dp, vertical = 2.dp)
@@ -160,7 +160,7 @@ fun DownloadQualityBottomSheet(
                                         text = quality.badge,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isSelected) Color(0xFF3B1528) else Color.White
+                                        color = if (isSelected) Color(0xFF111111) else Color.White
                                     )
                                 }
                             }
@@ -177,13 +177,13 @@ fun DownloadQualityBottomSheet(
                                 modifier = Modifier
                                     .size(24.dp)
                                     .clip(CircleShape)
-                                    .background(Color(0xFFF2AEC7)),
+                                    .background(Color(0xFFEAEAEA)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = null,
-                                    tint = Color(0xFF3B1528),
+                                    tint = Color(0xFF111111),
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -201,8 +201,8 @@ fun DownloadQualityBottomSheet(
                     onDismiss()
                 },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFFF2AEC7),
-                    contentColor = Color(0xFF3B1528)
+                    containerColor = Color(0xFFEAEAEA),
+                    contentColor = Color(0xFF111111)
                 ),
                 shape = RoundedCornerShape(24.dp),
                 modifier = Modifier

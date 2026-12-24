@@ -301,7 +301,7 @@ fun SettingsScreen(
                         onValueChange = { settingsSearchQuery = it },
                         placeholder = {
                             Text(
-                                "Search settings (DPI, Monochrome, CSV, EQ, Connect...)",
+                                "Search settings (DPI, Equalizer, CSV, Connect...)",
                                 color = Color.White.copy(alpha = 0.5f),
                                 fontSize = 13.sp,
                                 maxLines = 1
@@ -311,7 +311,7 @@ fun SettingsScreen(
                             Icon(
                                 imageVector = androidx.compose.material.icons.Icons.Default.Search,
                                 contentDescription = null,
-                                tint = Color(0xFFF2AEC7)
+                                tint = Color(0xFFEAEAEA)
                             )
                         },
                         trailingIcon = {
@@ -328,7 +328,7 @@ fun SettingsScreen(
                         singleLine = true,
                         shape = RoundedCornerShape(18.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color(0xFFF2AEC7),
+                            focusedBorderColor = Color(0xFFEAEAEA),
                             unfocusedBorderColor = CardBorder.copy(alpha = 0.6f),
                             focusedContainerColor = SurfaceElevated,
                             unfocusedContainerColor = SurfaceElevated,
@@ -355,7 +355,7 @@ fun SettingsScreen(
                                         icon = Icons.Default.Tune,
                                         title = entry.title,
                                         subtitle = "${entry.category} • ${entry.description}",
-                                        accentColor = Color(0xFFF2AEC7),
+                                        accentColor = Color(0xFFEAEAEA),
                                         onClick = {
                                             settingsSearchQuery = ""
                                             activeSubSection = entry.sectionKey
@@ -376,7 +376,7 @@ fun SettingsScreen(
                             icon = Icons.Default.AccountCircle,
                             title = "Account",
                             subtitle = "Manage login and integrations",
-                            accentColor = Color(0xFFF2AEC7),
+                            accentColor = Color(0xFFEAEAEA),
                             onClick = { activeSubSection = "Account" }
                         )
                         SettingsItemDivider()
@@ -384,7 +384,7 @@ fun SettingsScreen(
                             icon = Icons.Default.Devices,
                             title = "Wave Connect",
                             subtitle = "Desktop continuity, LAN & ADB USB sync",
-                            accentColor = Color(0xFF38BDF8),
+                            accentColor = Color(0xFFEAEAEA),
                             onClick = { activeSubSection = "Wave Connect" }
                         )
                         SettingsItemDivider()
@@ -392,7 +392,7 @@ fun SettingsScreen(
                             icon = Icons.Default.AutoAwesome,
                             title = "AI Hub",
                             subtitle = "AI-powered lyrics and translations",
-                            accentColor = Color(0xFFA855F7),
+                            accentColor = Color(0xFFEAEAEA),
                             onClick = { activeSubSection = "AI Hub" }
                         )
                     }
@@ -405,7 +405,7 @@ fun SettingsScreen(
                             icon = Icons.Default.Equalizer,
                             title = "Listening Summary",
                             subtitle = "View your music listening stats",
-                            accentColor = Color(0xFFF2AEC7),
+                            accentColor = Color(0xFFEAEAEA),
                             onClick = { activeSubSection = "Listening Summary" }
                         )
                     }
@@ -414,23 +414,11 @@ fun SettingsScreen(
                     // GROUP 3: Theme, Appearance, Audio, Listen Together
                     // ---------------------------------------------------------
                     SettingsGroupCard {
-                        val accentColor = remember(settings.accentColorHex) {
-                            try {
-                                Color(android.graphics.Color.parseColor(settings.accentColorHex))
-                            } catch (e: Exception) {
-                                Color(0xFFF2AEC7)
-                            }
-                        }
+                        val accentColor = Color(0xFFEAEAEA)
                         SettingsGroupItem(
                             icon = Icons.Default.Palette,
-                            title = "Theme & Colors",
-                            subtitle = when {
-                                settings.isMonochrome -> "Monochrome Grayscale"
-                                settings.pureBlack -> "AMOLED Pure Black"
-                                settings.darkMode == "OFF" -> "Light Mode"
-                                settings.darkMode == "AUTO" -> "Follow System"
-                                else -> "Dark Mode"
-                            },
+                            title = "Display Scaling (DPI)",
+                            subtitle = "Dark Monochrome (Locked) · ${com.uta.wave.ui.theme.ThemePolicy.formatDpiPercentage(settings.densityScaleFactor)}",
                             accentColor = accentColor,
                             onClick = { activeSubSection = "Theme" }
                         )
@@ -439,7 +427,7 @@ fun SettingsScreen(
                             icon = Icons.Default.Tune,
                             title = "Appearance & Layout",
                             subtitle = "Player layout, lyrics, canvas & styles",
-                            accentColor = Color(0xFFF2AEC7),
+                            accentColor = Color(0xFFEAEAEA),
                             onClick = { activeSubSection = "Appearance" }
                         )
                         SettingsItemDivider()
@@ -447,7 +435,7 @@ fun SettingsScreen(
                             icon = Icons.Default.FontDownload,
                             title = "App Font",
                             subtitle = "Google Sans, Outfit, Plus Jakarta & Custom TTF",
-                            accentColor = Color(0xFFA855F7),
+                            accentColor = Color(0xFFEAEAEA),
                             onClick = { activeSubSection = "App Font" }
                         )
                         SettingsItemDivider()
@@ -455,7 +443,7 @@ fun SettingsScreen(
                             icon = Icons.Default.CropOriginal,
                             title = "App Icon & Branding",
                             subtitle = "Custom gallery image, shapes & presets",
-                            accentColor = Color(0xFFFB7185),
+                            accentColor = Color(0xFFEAEAEA),
                             onClick = { activeSubSection = "App Icon" }
                         )
                         SettingsItemDivider()
@@ -463,7 +451,7 @@ fun SettingsScreen(
                             icon = Icons.Default.PlayCircleOutline,
                             title = "Player and audio",
                             subtitle = "Playback, quality, and equalizer",
-                            accentColor = Color(0xFF38BDF8),
+                            accentColor = Color(0xFFEAEAEA),
                             onClick = { activeSubSection = "Player and audio" }
                         )
                         SettingsItemDivider()
@@ -471,7 +459,7 @@ fun SettingsScreen(
                             icon = Icons.Default.Group,
                             title = "Listen Together",
                             subtitle = "Sync playback with friends",
-                            accentColor = Color(0xFF10B981),
+                            accentColor = Color(0xFFD4D4D4),
                             onClick = { activeSubSection = "Listen Together" }
                         )
                         SettingsItemDivider()
@@ -479,7 +467,7 @@ fun SettingsScreen(
                             icon = Icons.Default.Extension,
                             title = "Extensions & Modules",
                             subtitle = "Custom HTTP audio addons & plugins",
-                            accentColor = Color(0xFFA78BFA),
+                            accentColor = Color(0xFFD4D4D4),
                             onClick = { activeSubSection = "Extensions & Modules" }
                         )
                     }
@@ -492,7 +480,7 @@ fun SettingsScreen(
                             icon = Icons.Default.Public,
                             title = "Content",
                             subtitle = "Language, region, and providers",
-                            accentColor = Color(0xFFF59E0B),
+                            accentColor = Color(0xFFEAEAEA),
                             onClick = { activeSubSection = "Content" }
                         )
                         SettingsItemDivider()
@@ -500,7 +488,7 @@ fun SettingsScreen(
                             icon = Icons.Default.Lock,
                             title = "Privacy",
                             subtitle = "History and tracking",
-                            accentColor = Color(0xFFEC4899),
+                            accentColor = Color(0xFFEAEAEA),
                             onClick = { activeSubSection = "Privacy" }
                         )
                         SettingsItemDivider()
@@ -508,7 +496,7 @@ fun SettingsScreen(
                             icon = Icons.Default.Storage,
                             title = "Storage",
                             subtitle = "Cache and downloads",
-                            accentColor = Color(0xFF10B981),
+                            accentColor = Color(0xFFD4D4D4),
                             onClick = { activeSubSection = "Storage" }
                         )
                         SettingsItemDivider()
@@ -516,7 +504,7 @@ fun SettingsScreen(
                             icon = Icons.Default.Backup,
                             title = "Backup and restore",
                             subtitle = "Export and import data",
-                            accentColor = Color(0xFF8B5CF6),
+                            accentColor = Color(0xFFD4D4D4),
                             onClick = { activeSubSection = "Backup and restore" }
                         )
                     }
@@ -531,7 +519,7 @@ fun SettingsScreen(
                             icon = Icons.Default.SystemUpdate,
                             title = "System update",
                             subtitle = "UTA-wave v$verName",
-                            accentColor = Color(0xFFF2AEC7),
+                            accentColor = Color(0xFFEAEAEA),
                             badgeText = "Up to date",
                             onClick = { activeSubSection = "System update" }
                         )
@@ -540,7 +528,7 @@ fun SettingsScreen(
                             icon = androidx.compose.material.icons.Icons.Default.Speed,
                             title = "Service Uptime",
                             subtitle = "Live status & ping for Music, Canvas & Lyrics",
-                            accentColor = Color(0xFF10B981),
+                            accentColor = Color(0xFFEAEAEA),
                             onClick = { activeSubSection = "Service Uptime" }
                         )
                         SettingsItemDivider()
@@ -548,7 +536,7 @@ fun SettingsScreen(
                             icon = Icons.Default.Link,
                             title = "Supported Links",
                             subtitle = "App linking settings",
-                            accentColor = Color(0xFF38BDF8),
+                            accentColor = Color(0xFFD4D4D4),
                             onClick = { activeSubSection = "Supported Links" }
                         )
                         SettingsItemDivider()
@@ -556,7 +544,7 @@ fun SettingsScreen(
                             icon = Icons.Default.Info,
                             title = "About",
                             subtitle = "App info, changelog and licenses",
-                            accentColor = Color(0xFFF59E0B),
+                            accentColor = Color(0xFFEAEAEA),
                             onClick = { activeSubSection = "About UTA-wave" }
                         )
                     }
@@ -614,7 +602,7 @@ private fun AIHubSettingsSection(prefs: UserPreferences, settings: AppSettings) 
         try {
             Color(android.graphics.Color.parseColor(settings.accentColorHex))
         } catch (e: Exception) {
-            Color(0xFFF2AEC7)
+            Color(0xFFEAEAEA)
         }
     }
 
@@ -646,7 +634,7 @@ private fun AIHubSettingsSection(prefs: UserPreferences, settings: AppSettings) 
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -932,7 +920,7 @@ private fun AIHubSettingsSection(prefs: UserPreferences, settings: AppSettings) 
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1106,7 +1094,7 @@ private fun AIHubSettingsSection(prefs: UserPreferences, settings: AppSettings) 
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
     ) {
         SettingsToggleRow(
@@ -1143,7 +1131,7 @@ private fun AIHubSettingsSection(prefs: UserPreferences, settings: AppSettings) 
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
     ) {
         languages.forEachIndexed { idx, lang ->
@@ -1193,7 +1181,7 @@ private fun AppearanceSettingsSection(
         try {
             Color(android.graphics.Color.parseColor(settings.accentColorHex))
         } catch (e: Exception) {
-            Color(0xFFF2AEC7)
+            Color(0xFFEAEAEA)
         }
     }
 
@@ -1263,7 +1251,7 @@ private fun AppearanceSettingsSection(
                     Text("Cancel", color = currentAccent, fontWeight = FontWeight.SemiBold)
                 }
             },
-            containerColor = Color(0xFF221726),
+            containerColor = Color(0xFF222222),
             shape = RoundedCornerShape(24.dp)
         )
     }
@@ -1339,7 +1327,7 @@ private fun AppearanceSettingsSection(
                     Text("Cancel", color = currentAccent, fontWeight = FontWeight.SemiBold)
                 }
             },
-            containerColor = Color(0xFF221726),
+            containerColor = Color(0xFF222222),
             shape = RoundedCornerShape(24.dp)
         )
     }
@@ -1404,7 +1392,7 @@ private fun AppearanceSettingsSection(
                     Text("Done", color = currentAccent, fontWeight = FontWeight.SemiBold)
                 }
             },
-            containerColor = Color(0xFF221726),
+            containerColor = Color(0xFF222222),
             shape = RoundedCornerShape(24.dp)
         )
     }
@@ -1469,7 +1457,7 @@ private fun AppearanceSettingsSection(
                     Text("Done", color = currentAccent, fontWeight = FontWeight.SemiBold)
                 }
             },
-            containerColor = Color(0xFF221726),
+            containerColor = Color(0xFF222222),
             shape = RoundedCornerShape(24.dp)
         )
     }
@@ -1543,19 +1531,19 @@ private fun AppearanceSettingsSection(
                     Text("Cancel", color = currentAccent, fontWeight = FontWeight.SemiBold)
                 }
             },
-            containerColor = Color(0xFF221726),
+            containerColor = Color(0xFF222222),
             shape = RoundedCornerShape(24.dp)
         )
     }
 
-    SectionHeader("Theme & Dynamic Colors")
+    SectionHeader("Display & Monochrome Lock")
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
-            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
+            .background(Color(0xFF161616))
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
             .clickable(onClick = onNavigateToTheme)
             .padding(16.dp)
     ) {
@@ -1573,7 +1561,7 @@ private fun AppearanceSettingsSection(
                     modifier = Modifier
                         .size(42.dp)
                         .clip(CircleShape)
-                        .background(currentAccent.copy(alpha = 0.18f)),
+                        .background(currentAccent.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -1585,7 +1573,7 @@ private fun AppearanceSettingsSection(
                 }
                 Column {
                     Text(
-                        text = "Customize Theme & Colors",
+                        text = "Display Scaling (DPI)",
                         style = MaterialTheme.typography.bodyLarge.copy(
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 15.sp
@@ -1594,12 +1582,7 @@ private fun AppearanceSettingsSection(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = when {
-                            settings.pureBlack -> "AMOLED Pure Black â€¢ OLED power saving"
-                            settings.darkMode == "OFF" -> "Light Theme â€¢ Custom palette"
-                            settings.darkMode == "AUTO" -> "Following System Theme"
-                            else -> "Obsidian Dark â€¢ Custom palette"
-                        },
+                        text = "Dark Monochrome (Permanent) · ${com.uta.wave.ui.theme.ThemePolicy.formatDpiPercentage(settings.densityScaleFactor)}",
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                         color = Color.White.copy(alpha = 0.60f)
                     )
@@ -1621,7 +1604,7 @@ private fun AppearanceSettingsSection(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
             .clickable(onClick = onNavigateToAppIcon)
             .padding(16.dp)
@@ -1640,13 +1623,13 @@ private fun AppearanceSettingsSection(
                     modifier = Modifier
                         .size(42.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFFF2AEC7).copy(alpha = 0.15f)),
+                        .background(Color(0xFFEAEAEA).copy(alpha = 0.15f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.CropOriginal,
                         contentDescription = null,
-                        tint = Color(0xFFF2AEC7),
+                        tint = Color(0xFFEAEAEA),
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -1683,7 +1666,7 @@ private fun AppearanceSettingsSection(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
             .clickable(onClick = onNavigateToAppFont)
             .padding(16.dp)
@@ -1702,13 +1685,13 @@ private fun AppearanceSettingsSection(
                     modifier = Modifier
                         .size(42.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFFA855F7).copy(alpha = 0.15f)),
+                        .background(Color(0xFFEAEAEA).copy(alpha = 0.15f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.FontDownload,
                         contentDescription = null,
-                        tint = Color(0xFFA855F7),
+                        tint = Color(0xFFEAEAEA),
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -1745,7 +1728,7 @@ private fun AppearanceSettingsSection(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
             .clickable(onClick = onNavigateToLiquidGlass)
             .padding(16.dp)
@@ -1764,13 +1747,13 @@ private fun AppearanceSettingsSection(
                     modifier = Modifier
                         .size(42.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFFA855F7).copy(alpha = 0.18f)),
+                        .background(Color(0xFFEAEAEA).copy(alpha = 0.18f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.AutoAwesome,
                         contentDescription = null,
-                        tint = Color(0xFFA855F7),
+                        tint = Color(0xFFEAEAEA),
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -1807,7 +1790,7 @@ private fun AppearanceSettingsSection(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
             .clickable { prefs.updateEnableHighRefreshRate(!settings.enableHighRefreshRate) }
             .padding(16.dp)
@@ -1826,13 +1809,13 @@ private fun AppearanceSettingsSection(
                     modifier = Modifier
                         .size(42.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF10B981).copy(alpha = 0.18f)),
+                        .background(Color(0xFFEAEAEA).copy(alpha = 0.16f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.Speed,
                         contentDescription = null,
-                        tint = Color(0xFF10B981),
+                        tint = Color(0xFFEAEAEA),
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -1858,159 +1841,11 @@ private fun AppearanceSettingsSection(
                 onCheckedChange = { prefs.updateEnableHighRefreshRate(it) },
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.White,
-                    checkedTrackColor = Color(0xFF10B981),
+                    checkedTrackColor = Color(0xFFEAEAEA),
                     uncheckedThumbColor = Color.White.copy(alpha = 0.6f),
                     uncheckedTrackColor = Color.White.copy(alpha = 0.12f)
                 )
             )
-        }
-    }
-
-    Spacer(modifier = Modifier.height(10.dp))
-    SectionHeader("Theme Mode")
-
-    val themes = listOf(
-        Pair("OBSIDIAN", "Obsidian Dark (Default)"),
-        Pair("AMOLED", "Pure Black (AMOLED)"),
-        Pair("DIM", "Dim Charcoal"),
-        Pair("MONOCHROME", "Monochrome Grayscale"),
-        Pair("SYSTEM", "Follow System")
-    )
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
-            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
-    ) {
-        themes.forEachIndexed { idx, (id, label) ->
-            val isSelected = settings.themeMode == id
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { prefs.updateThemeMode(id) }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                    ),
-                    color = Color.White,
-                    modifier = Modifier.weight(1f)
-                )
-                if (isSelected) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = null,
-                        tint = Color(0xFFF2AEC7),
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-            if (idx < themes.size - 1) SettingsItemDivider()
-        }
-    }
-
-    Spacer(modifier = Modifier.height(10.dp))
-    SectionHeader("Accent Color Palette")
-
-    val accentColors = listOf(
-        Pair("#F2AEC7", "Blush Pink"),
-        Pair("#A855F7", "Electric Violet"),
-        Pair("#38BDF8", "Sky Blue"),
-        Pair("#10B981", "Emerald"),
-        Pair("#F59E0B", "Sunset Amber")
-    )
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        accentColors.forEach { (hex, name) ->
-            val color = Color(android.graphics.Color.parseColor(hex))
-            val isSelected = settings.accentColorHex.equals(hex, ignoreCase = true)
-
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(CircleShape)
-                    .background(color)
-                    .border(
-                        width = if (isSelected) 3.dp else 0.dp,
-                        color = Color.White,
-                        shape = CircleShape
-                    )
-                    .clickable { prefs.updateAccentColor(hex) },
-                contentAlignment = Alignment.Center
-            ) {
-                if (isSelected) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = name,
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-        }
-    }
-
-    Spacer(modifier = Modifier.height(14.dp))
-    SectionHeader("Live Accent Preview")
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color.White.copy(alpha = 0.05f))
-            .border(1.dp, currentAccent.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
-            .padding(16.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(currentAccent.copy(alpha = 0.25f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.MusicNote,
-                    contentDescription = null,
-                    tint = currentAccent,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "A Universe of Music",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                    color = Color.White
-                )
-                Text(
-                    text = "UTA-wave Audio Engine",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.6f)
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(currentAccent),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.PlayArrow,
-                    contentDescription = null,
-                    tint = Color.Black,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
         }
     }
 
@@ -2026,7 +1861,7 @@ private fun AppearanceSettingsSection(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
     ) {
         fontScales.forEachIndexed { idx, (scale, label) ->
@@ -2050,7 +1885,7 @@ private fun AppearanceSettingsSection(
                     Icon(
                         imageVector = Icons.Default.Check,
                         contentDescription = null,
-                        tint = Color(0xFFF2AEC7),
+                        tint = Color(0xFFEAEAEA),
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -2066,7 +1901,7 @@ private fun AppearanceSettingsSection(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
             .clickable { showMiniPlayerBackgroundDialog = true }
             .padding(16.dp)
@@ -2138,7 +1973,7 @@ private fun AppearanceSettingsSection(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
     ) {
         miniStyles.forEachIndexed { idx, (style, label) ->
@@ -2162,7 +1997,7 @@ private fun AppearanceSettingsSection(
                     Icon(
                         imageVector = Icons.Default.Check,
                         contentDescription = null,
-                        tint = Color(0xFFF2AEC7),
+                        tint = Color(0xFFEAEAEA),
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -2178,7 +2013,7 @@ private fun AppearanceSettingsSection(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
             .padding(16.dp)
     ) {
@@ -2583,7 +2418,7 @@ private fun AppearanceSettingsSection(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
             .padding(16.dp)
     ) {
@@ -3144,7 +2979,7 @@ private fun PlayerAudioSettingsSection(prefs: UserPreferences, settings: AppSett
         try {
             Color(android.graphics.Color.parseColor(settings.accentColorHex))
         } catch (e: Exception) {
-            Color(0xFFF2AEC7)
+            Color(0xFFEAEAEA)
         }
     }
 
@@ -3236,7 +3071,7 @@ private fun PlayerAudioSettingsSection(prefs: UserPreferences, settings: AppSett
                     Text("Cancel", color = currentAccent, fontWeight = FontWeight.SemiBold)
                 }
             },
-            containerColor = Color(0xFF221726),
+            containerColor = Color(0xFF222222),
             shape = RoundedCornerShape(24.dp)
         )
     }
@@ -3286,7 +3121,7 @@ private fun PlayerAudioSettingsSection(prefs: UserPreferences, settings: AppSett
                     Text("Cancel", color = currentAccent, fontWeight = FontWeight.SemiBold)
                 }
             },
-            containerColor = Color(0xFF221726),
+            containerColor = Color(0xFF222222),
             shape = RoundedCornerShape(24.dp)
         )
     }
@@ -3321,7 +3156,7 @@ private fun PlayerAudioSettingsSection(prefs: UserPreferences, settings: AppSett
                     Text("Done", color = currentAccent, fontWeight = FontWeight.SemiBold)
                 }
             },
-            containerColor = Color(0xFF221726),
+            containerColor = Color(0xFF222222),
             shape = RoundedCornerShape(24.dp)
         )
     }
@@ -3374,7 +3209,7 @@ private fun PlayerAudioSettingsSection(prefs: UserPreferences, settings: AppSett
                     Text("Cancel", color = currentAccent, fontWeight = FontWeight.SemiBold)
                 }
             },
-            containerColor = Color(0xFF221726),
+            containerColor = Color(0xFF222222),
             shape = RoundedCornerShape(24.dp)
         )
     }
@@ -3423,7 +3258,7 @@ private fun PlayerAudioSettingsSection(prefs: UserPreferences, settings: AppSett
                     Text("Cancel", color = currentAccent, fontWeight = FontWeight.SemiBold)
                 }
             },
-            containerColor = Color(0xFF221726),
+            containerColor = Color(0xFF222222),
             shape = RoundedCornerShape(24.dp)
         )
     }
@@ -3494,7 +3329,7 @@ private fun PlayerAudioSettingsSection(prefs: UserPreferences, settings: AppSett
                     Text("Clear", color = Color.White.copy(alpha = 0.75f))
                 }
             },
-            containerColor = Color(0xFF221726),
+            containerColor = Color(0xFF222222),
             shape = RoundedCornerShape(24.dp)
         )
     }
@@ -3524,7 +3359,7 @@ private fun PlayerAudioSettingsSection(prefs: UserPreferences, settings: AppSett
                     Text("Enable", color = currentAccent, fontWeight = FontWeight.Bold)
                 }
             },
-            containerColor = Color(0xFF221726),
+            containerColor = Color(0xFF222222),
             shape = RoundedCornerShape(24.dp)
         )
     }
@@ -3580,7 +3415,7 @@ private fun PlayerAudioSettingsSection(prefs: UserPreferences, settings: AppSett
                     Text("Done", color = currentAccent, fontWeight = FontWeight.SemiBold)
                 }
             },
-            containerColor = Color(0xFF221726),
+            containerColor = Color(0xFF222222),
             shape = RoundedCornerShape(24.dp)
         )
     }
@@ -3636,7 +3471,7 @@ private fun PlayerAudioSettingsSection(prefs: UserPreferences, settings: AppSett
                     Text("Done", color = currentAccent, fontWeight = FontWeight.SemiBold)
                 }
             },
-            containerColor = Color(0xFF221726),
+            containerColor = Color(0xFF222222),
             shape = RoundedCornerShape(24.dp)
         )
     }
@@ -3686,7 +3521,7 @@ private fun PlayerAudioSettingsSection(prefs: UserPreferences, settings: AppSett
                     Text("Cancel", color = currentAccent, fontWeight = FontWeight.SemiBold)
                 }
             },
-            containerColor = Color(0xFF221726),
+            containerColor = Color(0xFF222222),
             shape = RoundedCornerShape(24.dp)
         )
     }
@@ -3742,7 +3577,7 @@ private fun PlayerAudioSettingsSection(prefs: UserPreferences, settings: AppSett
                     Text("Done", color = currentAccent, fontWeight = FontWeight.SemiBold)
                 }
             },
-            containerColor = Color(0xFF221726),
+            containerColor = Color(0xFF222222),
             shape = RoundedCornerShape(24.dp)
         )
     }
@@ -3787,7 +3622,7 @@ private fun PlayerAudioSettingsSection(prefs: UserPreferences, settings: AppSett
                     Text("Cancel", color = currentAccent, fontWeight = FontWeight.SemiBold)
                 }
             },
-            containerColor = Color(0xFF221726),
+            containerColor = Color(0xFF222222),
             shape = RoundedCornerShape(24.dp)
         )
     }
@@ -3801,7 +3636,7 @@ private fun PlayerAudioSettingsSection(prefs: UserPreferences, settings: AppSett
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
     ) {
         SettingsToggleRow(
@@ -3823,7 +3658,7 @@ private fun PlayerAudioSettingsSection(prefs: UserPreferences, settings: AppSett
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
     ) {
         SettingsToggleRow(
@@ -4236,14 +4071,6 @@ private fun PlayerAudioSettingsSection(prefs: UserPreferences, settings: AppSett
         SettingsItemDivider()
 
         SettingsToggleRow(
-            title = "Automix debug overlay",
-            subtitle = "Show live beat analysis and transition plan on the player",
-            checked = settings.automixDebugOverlay,
-            onCheckedChange = { prefs.updateAutomixDebugOverlay(it) }
-        )
-        SettingsItemDivider()
-
-        SettingsToggleRow(
             title = "Bit-Perfect USB-DAC Output",
             subtitle = "Direct UAC1/UAC2 driver bypassing Android OS mixer",
             checked = settings.enableBitPerfectUsbDac,
@@ -4613,7 +4440,7 @@ private fun PlayerAudioSettingsSection(prefs: UserPreferences, settings: AppSett
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
     ) {
         SettingsToggleRow(
@@ -4707,7 +4534,7 @@ private fun PlayerAudioSettingsSection(prefs: UserPreferences, settings: AppSett
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
     ) {
         // Uninterrupted Screen-Off Playback (Doze exemption)
@@ -4910,9 +4737,9 @@ private fun ListenTogetherSettingsSection(prefs: UserPreferences, settings: AppS
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
             .background(
-                Brush.verticalGradient(listOf(Color(0xFF281C2E), Color(0xFF1B1120)))
+                Brush.verticalGradient(listOf(Color(0xFF262626), Color(0xFF181818)))
             )
-            .border(1.dp, Color(0xFFF2AEC7).copy(alpha = 0.25f), RoundedCornerShape(20.dp))
+            .border(1.dp, Color(0xFFEAEAEA).copy(alpha = 0.25f), RoundedCornerShape(20.dp))
             .padding(18.dp)
     ) {
         Column {
@@ -4920,14 +4747,14 @@ private fun ListenTogetherSettingsSection(prefs: UserPreferences, settings: AppS
                 Icon(
                     imageVector = Icons.Default.Group,
                     contentDescription = null,
-                    tint = Color(0xFFF2AEC7),
+                    tint = Color(0xFFEAEAEA),
                     modifier = Modifier.size(22.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = "Listen Together Sessions",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = Color(0xFFF2AEC7)
+                    color = Color(0xFFEAEAEA)
                 )
             }
             Spacer(modifier = Modifier.height(6.dp))
@@ -4946,7 +4773,7 @@ private fun ListenTogetherSettingsSection(prefs: UserPreferences, settings: AppS
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
             .padding(16.dp)
     ) {
@@ -4958,7 +4785,7 @@ private fun ListenTogetherSettingsSection(prefs: UserPreferences, settings: AppS
         ) {
             Column {
                 Text(text = "Your Room Code", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.6f))
-                Text(text = currentCode, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold), color = Color(0xFFF2AEC7))
+                Text(text = currentCode, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold), color = Color(0xFFEAEAEA))
             }
             Button(
                 onClick = {
@@ -4966,7 +4793,7 @@ private fun ListenTogetherSettingsSection(prefs: UserPreferences, settings: AppS
                     clipboardManager.setText(AnnotatedString(currentCode))
                     Toast.makeText(context, "Room code $currentCode copied!", Toast.LENGTH_SHORT).show()
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF2AEC7), contentColor = Color(0xFF351225)),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEAEAEA), contentColor = Color(0xFF111111)),
                 shape = RoundedCornerShape(50)
             ) {
                 Icon(imageVector = Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -4983,7 +4810,7 @@ private fun ListenTogetherSettingsSection(prefs: UserPreferences, settings: AppS
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
             .padding(16.dp)
     ) {
@@ -4993,7 +4820,7 @@ private fun ListenTogetherSettingsSection(prefs: UserPreferences, settings: AppS
             label = { Text("Enter 6-digit Room Code (e.g. WAVE-123)") },
             modifier = Modifier.fillMaxWidth(),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = Color(0xFFF2AEC7),
+                focusedBorderColor = Color(0xFFEAEAEA),
                 unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
                 focusedTextColor = Color.White,
                 unfocusedTextColor = Color.White
@@ -5009,7 +4836,7 @@ private fun ListenTogetherSettingsSection(prefs: UserPreferences, settings: AppS
                     Toast.makeText(context, "Please enter a valid room code", Toast.LENGTH_SHORT).show()
                 }
             },
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2C2230), contentColor = Color.White),
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828), contentColor = Color.White),
             shape = RoundedCornerShape(50),
             modifier = Modifier.align(Alignment.End)
         ) {
@@ -5026,7 +4853,7 @@ private fun ContentSettingsSection(prefs: UserPreferences, settings: AppSettings
     var showLyricsProvidersDialog by remember { mutableStateOf(false) }
     val currentAccent = remember(settings.accentColorHex) {
         runCatching { Color(android.graphics.Color.parseColor(settings.accentColorHex)) }
-            .getOrDefault(Color(0xFFF2AEC7))
+            .getOrDefault(Color(0xFFEAEAEA))
     }
 
     if (showLyricsProvidersDialog) {
@@ -5056,7 +4883,7 @@ private fun ContentSettingsSection(prefs: UserPreferences, settings: AppSettings
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
     ) {
         countries.forEachIndexed { idx, (code, name) ->
@@ -5083,7 +4910,7 @@ private fun ContentSettingsSection(prefs: UserPreferences, settings: AppSettings
                     Icon(
                         imageVector = Icons.Default.Check,
                         contentDescription = null,
-                        tint = Color(0xFFF2AEC7),
+                        tint = Color(0xFFEAEAEA),
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -5099,7 +4926,7 @@ private fun ContentSettingsSection(prefs: UserPreferences, settings: AppSettings
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
     ) {
         SettingsToggleRow(
@@ -5266,7 +5093,7 @@ private fun LyricsProvidersReorderDialog(
                 Text("Done", color = accentColor, fontWeight = FontWeight.SemiBold)
             }
         },
-        containerColor = Color(0xFF221726),
+        containerColor = Color(0xFF222222),
         shape = RoundedCornerShape(24.dp)
     )
 }
@@ -5304,7 +5131,7 @@ private fun PrivacySettingsSection(context: Context, prefs: UserPreferences, set
                     Text("Cancel", color = Color.White)
                 }
             },
-            containerColor = Color(0xFF221726)
+            containerColor = Color(0xFF222222)
         )
     }
 
@@ -5329,7 +5156,7 @@ private fun PrivacySettingsSection(context: Context, prefs: UserPreferences, set
                     Text("Cancel", color = Color.White)
                 }
             },
-            containerColor = Color(0xFF221726)
+            containerColor = Color(0xFF222222)
         )
     }
 
@@ -5339,7 +5166,7 @@ private fun PrivacySettingsSection(context: Context, prefs: UserPreferences, set
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
     ) {
         SettingsToggleRow(
@@ -5371,7 +5198,7 @@ private fun PrivacySettingsSection(context: Context, prefs: UserPreferences, set
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
     ) {
         SettingsToggleRow(
@@ -5427,7 +5254,7 @@ private fun PrivacySettingsSection(context: Context, prefs: UserPreferences, set
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
     ) {
         Row(
@@ -5483,19 +5310,19 @@ private fun StorageSettingsSection(context: Context, prefs: UserPreferences, set
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
             .padding(18.dp)
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(text = "App Cache & Data", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = Color.White)
-            Text(text = "$cacheDirSizeMb MB Cached", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold), color = Color(0xFFF2AEC7))
+            Text(text = "$cacheDirSizeMb MB Cached", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold), color = Color(0xFFEAEAEA))
         }
         Spacer(modifier = Modifier.height(10.dp))
         LinearProgressIndicator(
             progress = { 0.35f },
             modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
-            color = Color(0xFFF2AEC7),
+            color = Color(0xFFEAEAEA),
             trackColor = Color.White.copy(alpha = 0.08f)
         )
         Spacer(modifier = Modifier.height(12.dp))
@@ -5511,7 +5338,7 @@ private fun StorageSettingsSection(context: Context, prefs: UserPreferences, set
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
     ) {
         Row(
@@ -5525,7 +5352,7 @@ private fun StorageSettingsSection(context: Context, prefs: UserPreferences, set
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(imageVector = Icons.Default.Delete, contentDescription = null, tint = Color(0xFFF2AEC7), modifier = Modifier.size(20.dp))
+            Icon(imageVector = Icons.Default.Delete, contentDescription = null, tint = Color(0xFFEAEAEA), modifier = Modifier.size(20.dp))
             Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = "Clear Image & Lyrics Cache", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
@@ -5541,7 +5368,7 @@ private fun StorageSettingsSection(context: Context, prefs: UserPreferences, set
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
     ) {
         SettingsToggleRow(
@@ -5581,7 +5408,7 @@ private fun StorageSettingsSection(context: Context, prefs: UserPreferences, set
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -5596,8 +5423,8 @@ private fun StorageSettingsSection(context: Context, prefs: UserPreferences, set
             onValueChange = { prefs.updateLocalMinDurationSec(it.toInt()) },
             valueRange = 0f..120f,
             colors = SliderDefaults.colors(
-                thumbColor = Color(0xFFF2AEC7),
-                activeTrackColor = Color(0xFFF2AEC7),
+                thumbColor = Color(0xFFEAEAEA),
+                activeTrackColor = Color(0xFFEAEAEA),
                 inactiveTrackColor = Color.White.copy(alpha = 0.16f)
             )
         )
@@ -5611,7 +5438,7 @@ private fun StorageSettingsSection(context: Context, prefs: UserPreferences, set
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
                 onClick = { includeTreeLauncher.launch(null) },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2C2230), contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828), contentColor = Color.White),
                 shape = RoundedCornerShape(50),
                 modifier = Modifier.weight(1f)
             ) {
@@ -5619,7 +5446,7 @@ private fun StorageSettingsSection(context: Context, prefs: UserPreferences, set
             }
             Button(
                 onClick = { excludeTreeLauncher.launch(null) },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2C2230), contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828), contentColor = Color.White),
                 shape = RoundedCornerShape(50),
                 modifier = Modifier.weight(1f)
             ) {
@@ -5634,7 +5461,7 @@ private fun StorageSettingsSection(context: Context, prefs: UserPreferences, set
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF261C2E))
+                        .background(Color(0xFF242424))
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -5653,7 +5480,7 @@ private fun StorageSettingsSection(context: Context, prefs: UserPreferences, set
                         },
                         modifier = Modifier.size(24.dp)
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Remove", tint = Color(0xFFF2AEC7), modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Close, contentDescription = "Remove", tint = Color(0xFFEAEAEA), modifier = Modifier.size(16.dp))
                     }
                 }
             }
@@ -5666,7 +5493,7 @@ private fun StorageSettingsSection(context: Context, prefs: UserPreferences, set
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF2C1B22))
+                        .background(Color(0xFF262626))
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -5698,7 +5525,7 @@ private fun StorageSettingsSection(context: Context, prefs: UserPreferences, set
                     Toast.makeText(context, "Scanned ${found.size} filtered local tracks", Toast.LENGTH_SHORT).show()
                 }
             },
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF2AEC7), contentColor = Color(0xFF351225)),
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEAEAEA), contentColor = Color(0xFF111111)),
             shape = RoundedCornerShape(50),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -5802,7 +5629,7 @@ private fun BackupRestoreSettingsSection(context: Context, prefs: UserPreference
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -5819,7 +5646,7 @@ private fun BackupRestoreSettingsSection(context: Context, prefs: UserPreference
                     val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmm", java.util.Locale.US).format(java.util.Date())
                     exportZipLauncher.launch("utawave_backup_$stamp.backup")
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF2AEC7), contentColor = Color(0xFF351225)),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEAEAEA), contentColor = Color(0xFF111111)),
                 shape = RoundedCornerShape(50),
                 modifier = Modifier.weight(1f)
             ) {
@@ -5828,7 +5655,7 @@ private fun BackupRestoreSettingsSection(context: Context, prefs: UserPreference
             Button(
                 enabled = !isBusy,
                 onClick = { restoreArchiveLauncher.launch(arrayOf("*/*")) },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2C2230), contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828), contentColor = Color.White),
                 shape = RoundedCornerShape(50),
                 modifier = Modifier.weight(1f)
             ) {
@@ -5836,7 +5663,7 @@ private fun BackupRestoreSettingsSection(context: Context, prefs: UserPreference
             }
         }
         if (!statusText.isNullOrBlank()) {
-            Text(text = statusText.orEmpty(), style = MaterialTheme.typography.bodySmall, color = Color(0xFFF2AEC7))
+            Text(text = statusText.orEmpty(), style = MaterialTheme.typography.bodySmall, color = Color(0xFFEAEAEA))
         }
     }
 
@@ -5847,7 +5674,7 @@ private fun BackupRestoreSettingsSection(context: Context, prefs: UserPreference
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -5859,7 +5686,7 @@ private fun BackupRestoreSettingsSection(context: Context, prefs: UserPreference
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(50))
-                        .background(if (selected) Color(0xFFF2AEC7) else Color(0xFF2C2230))
+                        .background(if (selected) Color(0xFFEAEAEA) else Color(0xFF282828))
                         .clickable {
                             prefs.updateAutoBackupSchedule(mode)
                             AutoBackupWorker.schedule(context, mode)
@@ -5870,7 +5697,7 @@ private fun BackupRestoreSettingsSection(context: Context, prefs: UserPreference
                 ) {
                     Text(
                         text = mode,
-                        color = if (selected) Color(0xFF351225) else Color.White,
+                        color = if (selected) Color(0xFF111111) else Color.White,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp
                     )
@@ -5900,7 +5727,7 @@ private fun BackupRestoreSettingsSection(context: Context, prefs: UserPreference
                         isBusy = false
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2C2230), contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828), contentColor = Color.White),
                 shape = RoundedCornerShape(50)
             ) {
                 Text("Run Now", fontSize = 11.sp)
@@ -5915,7 +5742,7 @@ private fun BackupRestoreSettingsSection(context: Context, prefs: UserPreference
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -5929,7 +5756,7 @@ private fun BackupRestoreSettingsSection(context: Context, prefs: UserPreference
             Button(
                 enabled = !isPlaylistImporting,
                 onClick = { importCsvLauncher.launch(arrayOf("text/*", "text/csv", "application/vnd.ms-excel")) },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2C2230), contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828), contentColor = Color.White),
                 shape = RoundedCornerShape(50),
                 modifier = Modifier.weight(1f)
             ) {
@@ -5938,7 +5765,7 @@ private fun BackupRestoreSettingsSection(context: Context, prefs: UserPreference
             Button(
                 enabled = !isPlaylistImporting,
                 onClick = { importM3uLauncher.launch(arrayOf("audio/x-mpegurl", "application/vnd.apple.mpegurl", "text/*", "*/*")) },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2C2230), contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828), contentColor = Color.White),
                 shape = RoundedCornerShape(50),
                 modifier = Modifier.weight(1f)
             ) {
@@ -5954,7 +5781,7 @@ private fun BackupRestoreSettingsSection(context: Context, prefs: UserPreference
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
             .padding(16.dp)
     ) {
@@ -5969,7 +5796,7 @@ private fun BackupRestoreSettingsSection(context: Context, prefs: UserPreference
                         Toast.makeText(context, "Backup copied to clipboard!", Toast.LENGTH_SHORT).show()
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF2AEC7), contentColor = Color(0xFF351225)),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEAEAEA), contentColor = Color(0xFF111111)),
                 shape = RoundedCornerShape(50)
             ) {
                 Icon(imageVector = Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -5988,7 +5815,7 @@ private fun BackupRestoreSettingsSection(context: Context, prefs: UserPreference
                         context.startActivity(Intent.createChooser(sendIntent, "Share UTA-wave Backup"))
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2C2230), contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828), contentColor = Color.White),
                 shape = RoundedCornerShape(50)
             ) {
                 Icon(imageVector = Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -6005,7 +5832,7 @@ private fun BackupRestoreSettingsSection(context: Context, prefs: UserPreference
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
             .padding(16.dp)
     ) {
@@ -6015,7 +5842,7 @@ private fun BackupRestoreSettingsSection(context: Context, prefs: UserPreference
             label = { Text("Paste Backup JSON here") },
             modifier = Modifier.fillMaxWidth().height(100.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = Color(0xFFF2AEC7),
+                focusedBorderColor = Color(0xFFEAEAEA),
                 unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
                 focusedTextColor = Color.White,
                 unfocusedTextColor = Color.White
@@ -6026,14 +5853,14 @@ private fun BackupRestoreSettingsSection(context: Context, prefs: UserPreference
             RadioButton(
                 selected = !overwriteOption,
                 onClick = { overwriteOption = false },
-                colors = RadioButtonDefaults.colors(selectedColor = Color(0xFFF2AEC7))
+                colors = RadioButtonDefaults.colors(selectedColor = Color(0xFFEAEAEA))
             )
             Text(text = "Merge with existing", style = MaterialTheme.typography.bodySmall, color = Color.White)
             Spacer(modifier = Modifier.width(12.dp))
             RadioButton(
                 selected = overwriteOption,
                 onClick = { overwriteOption = true },
-                colors = RadioButtonDefaults.colors(selectedColor = Color(0xFFF2AEC7))
+                colors = RadioButtonDefaults.colors(selectedColor = Color(0xFFEAEAEA))
             )
             Text(text = "Overwrite", style = MaterialTheme.typography.bodySmall, color = Color.White)
         }
@@ -6052,7 +5879,7 @@ private fun BackupRestoreSettingsSection(context: Context, prefs: UserPreference
                     }
                 }
             },
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF2AEC7), contentColor = Color(0xFF351225)),
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEAEAEA), contentColor = Color(0xFF111111)),
             shape = RoundedCornerShape(50),
             modifier = Modifier.align(Alignment.End)
         ) {
@@ -6115,9 +5942,9 @@ private fun SystemUpdateSettingsSection(context: Context) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
             .background(
-                Brush.verticalGradient(listOf(Color(0xFF2A1C2C), Color(0xFF1B111E)))
+                Brush.verticalGradient(listOf(Color(0xFF262626), Color(0xFF181818)))
             )
-            .border(1.dp, Color(0xFFF2AEC7).copy(alpha = 0.25f), RoundedCornerShape(20.dp))
+            .border(1.dp, Color(0xFFEAEAEA).copy(alpha = 0.25f), RoundedCornerShape(20.dp))
             .padding(18.dp)
     ) {
         Column {
@@ -6129,13 +5956,13 @@ private fun SystemUpdateSettingsSection(context: Context) {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(Color(0xFFF2AEC7).copy(alpha = 0.2f))
+                        .background(Color(0xFFEAEAEA).copy(alpha = 0.2f))
                         .padding(horizontal = 10.dp, vertical = 5.dp)
                 ) {
                     Text(
                         text = if (availableUpdate != null) "Update v${availableUpdate?.versionName}" else "Up to date",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = Color(0xFFF2AEC7)
+                        color = Color(0xFFEAEAEA)
                     )
                 }
             }
@@ -6165,11 +5992,11 @@ private fun SystemUpdateSettingsSection(context: Context) {
                         }
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF2AEC7), contentColor = Color(0xFF351225)),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEAEAEA), contentColor = Color(0xFF111111)),
                 shape = RoundedCornerShape(50)
             ) {
                 if (isChecking) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color(0xFF351225), strokeWidth = 2.dp)
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color(0xFF111111), strokeWidth = 2.dp)
                     Spacer(modifier = Modifier.width(8.dp))
                 } else {
                     Icon(imageVector = Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -6195,7 +6022,7 @@ private fun SystemUpdateSettingsSection(context: Context) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
             .padding(16.dp)
     ) {
@@ -6232,7 +6059,7 @@ private fun SupportedLinksSettingsSection(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
             .padding(16.dp)
     ) {
@@ -6253,7 +6080,7 @@ private fun SupportedLinksSettingsSection(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
             .padding(16.dp)
     ) {
@@ -6263,7 +6090,7 @@ private fun SupportedLinksSettingsSection(
             label = { Text("Paste YouTube Music or Spotify link...") },
             modifier = Modifier.fillMaxWidth(),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = Color(0xFFF2AEC7),
+                focusedBorderColor = Color(0xFFEAEAEA),
                 unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
                 focusedTextColor = Color.White,
                 unfocusedTextColor = Color.White
@@ -6293,12 +6120,12 @@ private fun SupportedLinksSettingsSection(
                     }
                 }
             },
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF2AEC7), contentColor = Color(0xFF351225)),
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEAEAEA), contentColor = Color(0xFF111111)),
             shape = RoundedCornerShape(50),
             modifier = Modifier.align(Alignment.End)
         ) {
             if (isResolving) {
-                CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color(0xFF351225), strokeWidth = 2.dp)
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color(0xFF111111), strokeWidth = 2.dp)
                 Spacer(modifier = Modifier.width(6.dp))
             }
             Text("Resolve & Play", fontWeight = FontWeight.Bold, fontSize = 12.sp)
@@ -6357,10 +6184,10 @@ private fun AboutSettingsSection(
             },
             confirmButton = {
                 TextButton(onClick = { showLicensesDialog = false }) {
-                    Text("Close", color = Color(0xFFF2AEC7))
+                    Text("Close", color = Color(0xFFEAEAEA))
                 }
             },
-            containerColor = Color(0xFF221726)
+            containerColor = Color(0xFF222222)
         )
     }
 
@@ -6368,7 +6195,7 @@ private fun AboutSettingsSection(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
             .padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -6377,14 +6204,14 @@ private fun AboutSettingsSection(
             modifier = Modifier
                 .size(60.dp)
                 .clip(CircleShape)
-                .background(Color(0xFFF2AEC7).copy(alpha = 0.2f)),
+                .background(Color(0xFFEAEAEA).copy(alpha = 0.2f)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(imageVector = Icons.Default.MusicNote, contentDescription = null, tint = Color(0xFFF2AEC7), modifier = Modifier.size(32.dp))
+            Icon(imageVector = Icons.Default.MusicNote, contentDescription = null, tint = Color(0xFFEAEAEA), modifier = Modifier.size(32.dp))
         }
         Spacer(modifier = Modifier.height(12.dp))
         Text(text = "UTA-wave", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold), color = Color.White)
-        Text(text = "A Universe of Music • v$currentVersion", style = MaterialTheme.typography.bodySmall, color = Color(0xFFF2AEC7))
+        Text(text = "A Universe of Music • v$currentVersion", style = MaterialTheme.typography.bodySmall, color = Color(0xFFEAEAEA))
         Spacer(modifier = Modifier.height(16.dp))
         Text(
             text = "A cinematic, dark, futuristic music streaming platform built with Next.js architecture principles, ExoPlayer lossless audio, dynamic ambient flow lyrics, and Echo Music interface design.",
@@ -6406,7 +6233,7 @@ private fun AboutSettingsSection(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
     ) {
         Row(
@@ -6416,7 +6243,7 @@ private fun AboutSettingsSection(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(imageVector = Icons.Default.Info, contentDescription = null, tint = Color(0xFFF2AEC7), modifier = Modifier.size(20.dp))
+            Icon(imageVector = Icons.Default.Info, contentDescription = null, tint = Color(0xFFEAEAEA), modifier = Modifier.size(20.dp))
             Spacer(modifier = Modifier.width(14.dp))
             Text(text = "Open Source Licenses", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White, modifier = Modifier.weight(1f))
             Icon(imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos, contentDescription = null, tint = Color.White.copy(alpha = 0.35f), modifier = Modifier.size(13.dp))
@@ -6428,7 +6255,7 @@ private fun AboutSettingsSection(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(imageVector = Icons.Default.AccountCircle, contentDescription = null, tint = Color(0xFFF2AEC7), modifier = Modifier.size(22.dp))
+            Icon(imageVector = Icons.Default.AccountCircle, contentDescription = null, tint = Color(0xFFEAEAEA), modifier = Modifier.size(22.dp))
             Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -6439,19 +6266,19 @@ private fun AboutSettingsSection(
                 Text(
                     text = "Owner & Creator • UTA-WAVE",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFFF2AEC7)
+                    color = Color(0xFFEAEAEA)
                 )
             }
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFFF2AEC7).copy(alpha = 0.15f))
+                    .background(Color(0xFFEAEAEA).copy(alpha = 0.15f))
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 Text(
                     text = "OWNER",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp),
-                    color = Color(0xFFF2AEC7)
+                    color = Color(0xFFEAEAEA)
                 )
             }
         }
@@ -6480,7 +6307,7 @@ private fun AboutSettingsSection(
             Icon(
                 painter = painterResource(id = com.uta.wave.R.drawable.ic_instagram),
                 contentDescription = "Instagram",
-                tint = Color(0xFFF2AEC7),
+                tint = Color(0xFFEAEAEA),
                 modifier = Modifier.size(20.dp)
             )
             Spacer(modifier = Modifier.width(14.dp))
@@ -6488,7 +6315,7 @@ private fun AboutSettingsSection(
                 Text(
                     text = "Instagram",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFFF2AEC7)
+                    color = Color(0xFFEAEAEA)
                 )
                 Text(
                     text = "@dhaniya0patta",
@@ -6499,7 +6326,7 @@ private fun AboutSettingsSection(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFFF2AEC7).copy(alpha = 0.15f))
+                    .background(Color(0xFFEAEAEA).copy(alpha = 0.15f))
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 Row(
@@ -6509,12 +6336,12 @@ private fun AboutSettingsSection(
                     Text(
                         text = "FOLLOW",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp),
-                        color = Color(0xFFF2AEC7)
+                        color = Color(0xFFEAEAEA)
                     )
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
                         contentDescription = null,
-                        tint = Color(0xFFF2AEC7),
+                        tint = Color(0xFFEAEAEA),
                         modifier = Modifier.size(10.dp)
                     )
                 }
@@ -6698,7 +6525,7 @@ private fun ExtensionsModulesSettingsSection(
     val scope = rememberCoroutineScope()
     val currentAccent = remember(settings.accentColorHex) {
         runCatching { Color(android.graphics.Color.parseColor(settings.accentColorHex)) }
-            .getOrDefault(Color(0xFFF2AEC7))
+            .getOrDefault(Color(0xFFEAEAEA))
     }
 
     var showAddAddonDialog by remember { mutableStateOf(false) }
@@ -6840,7 +6667,7 @@ private fun ExtensionsModulesSettingsSection(
                     Text("Done", color = currentAccent)
                 }
             },
-            containerColor = Color(0xFF221726),
+            containerColor = Color(0xFF222222),
             shape = RoundedCornerShape(24.dp)
         )
     }
@@ -6915,7 +6742,7 @@ private fun ExtensionsModulesSettingsSection(
                     Text("Cancel", color = Color.White.copy(alpha = 0.7f))
                 }
             },
-            containerColor = Color(0xFF221726),
+            containerColor = Color(0xFF222222),
             shape = RoundedCornerShape(24.dp)
         )
     }
@@ -6961,7 +6788,7 @@ private fun ExtensionsModulesSettingsSection(
                     Text("Close", color = currentAccent)
                 }
             },
-            containerColor = Color(0xFF221726),
+            containerColor = Color(0xFF222222),
             shape = RoundedCornerShape(24.dp)
         )
     }

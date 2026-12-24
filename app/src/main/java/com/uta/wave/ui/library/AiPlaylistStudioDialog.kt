@@ -118,7 +118,7 @@ fun AiPlaylistStudioSheet(
         onDismissRequest = {
             if (!isGenerating) onDismiss()
         },
-        containerColor = Color(0xFF140F19),
+        containerColor = Color(0xFF151515),
         scrimColor = Color.Black.copy(alpha = 0.7f),
         dragHandle = null,
         modifier = modifier
@@ -204,7 +204,7 @@ fun AiPlaylistStudioSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF201627))
+                        .background(Color(0xFF1C1C1C))
                         .border(1.dp, CardBorder, RoundedCornerShape(16.dp))
                         .padding(18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -323,7 +323,7 @@ fun AiPlaylistStudioSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF201627))
+                        .background(Color(0xFF1C1C1C))
                         .border(1.dp, CardBorder, RoundedCornerShape(16.dp))
                         .padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -393,8 +393,8 @@ fun AiPlaylistStudioSheet(
                     placeholder = { Text("e.g. Late night rainy drive through neo Tokyo with moody ambient synth...", color = TextMuted, fontSize = 13.sp) },
                     maxLines = 3,
                     colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color(0xFF1E1724),
-                        unfocusedContainerColor = Color(0xFF1E1724),
+                        focusedContainerColor = Color(0xFF181818),
+                        unfocusedContainerColor = Color(0xFF181818),
                         focusedTextColor = TextPrimary,
                         unfocusedTextColor = TextPrimary,
                         focusedIndicatorColor = BlushRose,
@@ -411,7 +411,7 @@ fun AiPlaylistStudioSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFF1E1724))
+                        .background(Color(0xFF181818))
                         .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
                         .padding(12.dp)
                 ) {
@@ -453,8 +453,8 @@ fun AiPlaylistStudioSheet(
                             },
                             singleLine = true,
                             colors = TextFieldDefaults.colors(
-                                focusedContainerColor = Color(0xFF140F19),
-                                unfocusedContainerColor = Color(0xFF140F19),
+                                focusedContainerColor = Color(0xFF151515),
+                                unfocusedContainerColor = Color(0xFF151515),
                                 focusedTextColor = TextPrimary,
                                 unfocusedTextColor = TextPrimary,
                                 focusedIndicatorColor = BlushRose,
@@ -486,7 +486,7 @@ fun AiPlaylistStudioSheet(
                                     }
                                 }
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E1E36)),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF282828)),
                             shape = RoundedCornerShape(10.dp)
                         ) {
                             if (isFetchingWeather) {

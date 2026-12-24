@@ -153,11 +153,11 @@ fun FontSelectionScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color(0xFF140C16)
+                    containerColor = Color(0xFF141414)
                 )
             )
         },
-        containerColor = Color(0xFF100912),
+        containerColor = Color(0xFF0D0D0D),
         modifier = modifier.fillMaxSize()
     ) { paddingValues ->
         Column(
@@ -177,7 +177,7 @@ fun FontSelectionScreen(
                     .clip(RoundedCornerShape(24.dp))
                     .background(
                         Brush.verticalGradient(
-                            listOf(Color(0xFF26192A), Color(0xFF160E18))
+                            listOf(Color(0xFF242424), Color(0xFF151515))
                         )
                     )
                     .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(24.dp))
@@ -191,13 +191,13 @@ fun FontSelectionScreen(
                         modifier = Modifier
                             .size(28.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFFF2AEC7).copy(alpha = 0.2f)),
+                            .background(Color(0xFFEAEAEA).copy(alpha = 0.2f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.FontDownload,
                             contentDescription = null,
-                            tint = Color(0xFFF2AEC7),
+                            tint = Color(0xFFEAEAEA),
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -208,7 +208,7 @@ fun FontSelectionScreen(
                             letterSpacing = 1.3.sp,
                             fontSize = 11.sp
                         ),
-                        color = Color(0xFFF2AEC7)
+                        color = Color(0xFFEAEAEA)
                     )
                 }
 
@@ -236,7 +236,7 @@ fun FontSelectionScreen(
                         fontWeight = FontWeight.Medium,
                         fontSize = 15.sp
                     ),
-                    color = Color(0xFFF2AEC7)
+                    color = Color(0xFFEAEAEA)
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -282,7 +282,7 @@ fun FontSelectionScreen(
                         letterSpacing = 1.3.sp,
                         fontSize = 11.5.sp
                     ),
-                    color = Color(0xFFC0AAB8),
+                    color = Color(0xFFB8B8B8),
                     modifier = Modifier.padding(horizontal = 4.dp)
                 )
 
@@ -292,7 +292,7 @@ fun FontSelectionScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xFF1E1522))
+                        .background(Color(0xFF181818))
                         .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
                 ) {
                     AppFont.entries.forEachIndexed { idx, font ->
@@ -327,8 +327,8 @@ fun FontSelectionScreen(
                                 selected = isSelected,
                                 onClick = null,
                                 colors = RadioButtonDefaults.colors(
-                                    selectedColor = Color(0xFFF2AEC7),
-                                    unselectedColor = Color(0xFF6B5868)
+                                    selectedColor = Color(0xFFEAEAEA),
+                                    unselectedColor = Color(0xFF666666)
                                 )
                             )
 
@@ -342,7 +342,7 @@ fun FontSelectionScreen(
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                         fontSize = 16.sp
                                     ),
-                                    color = if (isSelected) Color(0xFFF8C8D8) else Color.White
+                                    color = if (isSelected) Color(0xFFE5E5E5) else Color.White
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
@@ -359,8 +359,8 @@ fun FontSelectionScreen(
                                 Button(
                                     onClick = { fontPickerLauncher.launch("*/*") },
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFF2C2230),
-                                        contentColor = Color(0xFFF2AEC7)
+                                        containerColor = Color(0xFF282828),
+                                        contentColor = Color(0xFFEAEAEA)
                                     ),
                                     shape = RoundedCornerShape(12.dp)
                                 ) {

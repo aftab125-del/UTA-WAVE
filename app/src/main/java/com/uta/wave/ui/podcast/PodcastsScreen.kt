@@ -229,7 +229,7 @@ fun PodcastsScreen(
                                     modifier = Modifier
                                         .size(84.dp)
                                         .clip(RoundedCornerShape(16.dp))
-                                        .background(Color(0xFF261C2E)),
+                                        .background(Color(0xFF242424)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (!activeShow.show.artworkUrl.isNullOrBlank()) {
@@ -565,7 +565,7 @@ private fun ContinueListeningCard(
                     modifier = Modifier
                         .size(52.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF281D31))
+                        .background(Color(0xFF262626))
                 )
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -684,7 +684,7 @@ private fun EpisodeRowCard(
                     modifier = Modifier
                         .size(50.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF281D31))
+                        .background(Color(0xFF262626))
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {

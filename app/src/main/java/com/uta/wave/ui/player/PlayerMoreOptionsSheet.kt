@@ -116,7 +116,7 @@ fun PlayerMoreOptionsSheet(
         ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF140F18),
+        containerColor = Color(0xFF151515),
         scrimColor = Color.Black.copy(alpha = 0.65f),
         dragHandle = null,
         modifier = modifier
@@ -181,7 +181,7 @@ fun PlayerMoreOptionsSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(22.dp))
-                    .background(Color(0xFF201826))
+                    .background(Color(0xFF1C1C1C))
                     .border(1.dp, CardBorder.copy(alpha = 0.5f), RoundedCornerShape(22.dp))
             ) {
                 // 1. View artist
@@ -499,7 +499,7 @@ private fun QuickActionPill(
         modifier = modifier
             .height(44.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF261D2B))
+            .background(Color(0xFF242424))
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,

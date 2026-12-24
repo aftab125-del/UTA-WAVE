@@ -37,7 +37,7 @@ fun AmbientCanvas(
 ) {
     val context = LocalContext.current
     var dominantColor by remember { mutableStateOf(ElectricViolet) }
-    var secondaryColor by remember { mutableStateOf(Color(0xFF4C1D95)) }
+    var secondaryColor by remember { mutableStateOf(Color(0xFF242424)) }
 
     LaunchedEffect(artworkUrl) {
         if (!artworkUrl.isNullOrBlank()) {
@@ -97,7 +97,7 @@ fun AmbientCanvas(
         if (isLandscape) {
             // Landscape mode: Rich diffused double-bloom atmospheric canvas
             // Solid dark obsidian foundation
-            drawRect(Color(0xFF0A060E))
+            drawRect(Color(0xFF0D0D0D))
 
             // 1. Overall soft radial tint
             drawRect(
@@ -105,7 +105,7 @@ fun AmbientCanvas(
                     colors = listOf(
                         animatedDominant.copy(alpha = 0.38f),
                         animatedSecondary.copy(alpha = 0.20f),
-                        Color(0xFF0A060E)
+                        Color(0xFF0D0D0D)
                     ),
                     center = Offset(width * 0.35f, height * 0.5f),
                     radius = width * 0.85f * currentScale

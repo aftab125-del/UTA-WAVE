@@ -145,11 +145,11 @@ fun WaveApp(
 
     val appBackdrop = rememberLayerBackdrop {
         drawRect(ObsidianBackground)
-        if (settings.useLiveMeshBackground && !settings.pureBlack) {
+        if (settings.useLiveMeshBackground) {
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        ElectricViolet.copy(alpha = if (settings.isMonochrome) 0.12f else 0.18f),
+                        Color.White.copy(alpha = 0.045f),
                         Color.Transparent
                     ),
                     center = Offset(size.width * 0.25f, size.height * 0.18f),
@@ -159,7 +159,7 @@ fun WaveApp(
             drawRect(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        SoftViolet.copy(alpha = if (settings.isMonochrome) 0.08f else 0.14f),
+                        Color.White.copy(alpha = 0.03f),
                         Color.Transparent
                     ),
                     center = Offset(size.width * 0.85f, size.height * 0.72f),
@@ -896,7 +896,7 @@ fun WaveApp(
         var pinInput by remember(req.peer.id) { mutableStateOf("") }
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { waveConnectMgr.dismissIncomingPairRequest() },
-            containerColor = Color(0xFF201824),
+            containerColor = Color(0xFF1C1C1C),
             title = {
                 androidx.compose.material3.Text(
                     text = "Pair with ${req.peer.name}",

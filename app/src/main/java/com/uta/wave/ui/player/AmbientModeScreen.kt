@@ -358,7 +358,7 @@ fun AmbientModeScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF0A060E))
+            .background(Color(0xFF0D0D0D))
             .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = {
@@ -481,7 +481,7 @@ fun AmbientModeScreen(
                                 spotColor = Color.Black.copy(alpha = 0.8f)
                             )
                             .clip(RoundedCornerShape(28.dp))
-                            .background(Color(0xFF1E1724))
+                            .background(Color(0xFF181818))
                     ) {
                         AsyncImage(
                             model = track.artworkUrl,
@@ -550,7 +550,7 @@ fun AmbientModeScreen(
                 onDismissRequest = { showMenu = false },
                 modifier = Modifier
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xFF1E1724))
+                    .background(Color(0xFF181818))
             ) {
                 // Exit Ambient Mode
                 DropdownMenuItem(
@@ -565,7 +565,7 @@ fun AmbientModeScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ExitToApp,
                             contentDescription = null,
-                            tint = Color(0xFFF3D7EC)
+                            tint = Color(0xFFEAEAEA)
                         )
                     },
                     onClick = {
@@ -617,7 +617,7 @@ fun AmbientModeScreen(
                     Icon(
                         imageVector = if (gestureFeedbackText?.contains("Next") == true) Icons.Default.SkipNext else Icons.Default.SkipPrevious,
                         contentDescription = null,
-                        tint = Color(0xFFF3D7EC),
+                        tint = Color(0xFFEAEAEA),
                         modifier = Modifier.size(26.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -655,7 +655,7 @@ fun AmbientModeScreen(
                 Icon(
                     imageVector = if (playerState.isPlaying) Icons.Default.PlayArrow else Icons.Default.Pause,
                     contentDescription = null,
-                    tint = Color(0xFFF3D7EC),
+                    tint = Color(0xFFEAEAEA),
                     modifier = Modifier.size(44.dp)
                 )
             }
@@ -686,7 +686,7 @@ fun AmbientModeScreen(
                         else -> Icons.AutoMirrored.Filled.VolumeUp
                     },
                     contentDescription = null,
-                    tint = Color(0xFFF3D7EC),
+                    tint = Color(0xFFEAEAEA),
                     modifier = Modifier.size(20.dp)
                 )
 
@@ -706,7 +706,7 @@ fun AmbientModeScreen(
                             .fillMaxWidth()
                             .height((100 * volRatio).dp)
                             .clip(RoundedCornerShape(3.dp))
-                            .background(Color(0xFFF3D7EC))
+                            .background(Color(0xFFEAEAEA))
                     )
                 }
 
@@ -746,7 +746,7 @@ private fun FlowLyricsView(
         when {
             isLoading -> {
                 CircularProgressIndicator(
-                    color = Color(0xFFF3D7EC),
+                    color = Color(0xFFEAEAEA),
                     strokeWidth = 2.5.dp,
                     modifier = Modifier.align(Alignment.Center)
                 )
@@ -878,7 +878,7 @@ private fun FlowLyricsView(
                                         text = line.romanizedText,
                                         fontSize = 14.sp,
                                         fontStyle = FontStyle.Italic,
-                                        color = Color(0xFFE2D7E9).copy(alpha = 0.8f),
+                                        color = Color(0xFFD4D4D4).copy(alpha = 0.8f),
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.padding(top = 2.dp)
                                     )
@@ -921,7 +921,7 @@ private fun FlowLyricsView(
                                         fontSize = 20.sp,
                                         lineHeight = 28.sp
                                     ),
-                                    color = Color(0xFFE2D7E9).copy(alpha = alpha),
+                                    color = Color(0xFFD4D4D4).copy(alpha = alpha),
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -930,7 +930,7 @@ private fun FlowLyricsView(
                                         text = line.romanizedText,
                                         fontSize = 13.sp,
                                         fontStyle = FontStyle.Italic,
-                                        color = Color(0xFFE2D7E9).copy(alpha = (alpha * 0.85f).coerceAtLeast(0.18f)),
+                                        color = Color(0xFFD4D4D4).copy(alpha = (alpha * 0.85f).coerceAtLeast(0.18f)),
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.padding(top = 2.dp)
                                     )

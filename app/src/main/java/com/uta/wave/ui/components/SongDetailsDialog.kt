@@ -60,20 +60,20 @@ fun SongDetailsDialog(
     if (!showSongDna) {
         AlertDialog(
             onDismissRequest = onDismiss,
-            containerColor = Color(0xFF1E1720),
+            containerColor = Color(0xFF181818),
             shape = RoundedCornerShape(24.dp),
             icon = {
                 androidx.compose.foundation.layout.Box(
                     modifier = Modifier
                         .size(46.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFFF3D7EC).copy(alpha = 0.2f)),
+                        .background(Color(0xFFEAEAEA).copy(alpha = 0.2f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.Info,
                         contentDescription = null,
-                        tint = Color(0xFFF3D7EC),
+                        tint = Color(0xFFEAEAEA),
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -111,12 +111,12 @@ fun SongDetailsDialog(
             },
             dismissButton = {
                 TextButton(onClick = { showSongDna = true }) {
-                    Text("Song DNA", color = Color(0xFFF3D7EC), fontWeight = FontWeight.SemiBold)
+                    Text("Song DNA", color = Color(0xFFEAEAEA), fontWeight = FontWeight.SemiBold)
                 }
             },
             confirmButton = {
                 TextButton(onClick = onDismiss) {
-                    Text("Close", color = Color(0xFFF3D7EC), fontWeight = FontWeight.Bold)
+                    Text("Close", color = Color(0xFFEAEAEA), fontWeight = FontWeight.Bold)
                 }
             }
         )

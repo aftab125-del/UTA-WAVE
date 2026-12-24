@@ -93,8 +93,8 @@ import com.uta.wave.ui.theme.TextPrimary
 import com.uta.wave.ui.theme.TextSecondary
 import kotlinx.coroutines.launch
 
-var BlushRose by mutableStateOf(Color(0xFFF2AEC7))
-val DarkBlushText = Color(0xFF221118)
+var BlushRose by mutableStateOf(Color(0xFFEAEAEA))
+val DarkBlushText = Color(0xFF111111)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -329,7 +329,7 @@ fun RecognizeMusicScreen(
                         .clip(RoundedCornerShape(22.dp))
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color(0xD9281C30), Color(0xBF181120))
+                                listOf(Color(0xD91A1A1A), Color(0xBF141414))
                             )
                         )
                         .border(
@@ -413,7 +413,7 @@ fun RecognizeMusicScreen(
         if (showHistorySheet) {
             ModalBottomSheet(
                 onDismissRequest = { showHistorySheet = false },
-                containerColor = Color(0xFF1B1422)
+                containerColor = Color(0xFF181818)
             ) {
                 Column(
                     modifier = Modifier

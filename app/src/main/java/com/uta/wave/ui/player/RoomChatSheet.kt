@@ -104,7 +104,7 @@ fun RoomChatSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF140F18),
+        containerColor = Color(0xFF151515),
         scrimColor = Color.Black.copy(alpha = 0.7f),
         dragHandle = null,
         modifier = modifier
@@ -350,7 +350,7 @@ fun RoomChatSheet(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.Send,
                         contentDescription = "Send",
-                        tint = if (inputText.isNotBlank()) Color(0xFF140F18) else TextMuted,
+                        tint = if (inputText.isNotBlank()) Color(0xFF151515) else TextMuted,
                         modifier = Modifier.size(20.dp)
                     )
                 }

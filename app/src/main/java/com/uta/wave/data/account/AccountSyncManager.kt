@@ -15,6 +15,90 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 
+object AccountSyncPolicy {
+    private val CLOUD_ID_PREFIXES = listOf("PL", "VL", "RD", "MP")
+    private val LOCAL_ONLY_PLAYLIST_PREFIXES = listOf("cloud_sub_", "cloud_jf_")
+    private val LOCAL_ONLY_PLAYLIST_IDS = setOf("local_taste_daily_mix")
+
+    fun isCloudPlaylistId(playlistId: String): Boolean {
+        return CLOUD_ID_PREFIXES.any { playlistId.startsWith(it) }
+    }
+
+    fun isLocalOnlySyntheticPlaylist(playlistId: String): Boolean {
+        if (playlistId in LOCAL_ONLY_PLAYLIST_IDS) return true
+        return LOCAL_ONLY_PLAYLIST_PREFIXES.any { playlistId.startsWith(it) }
+    }
+
+    fun shouldUploadLocalPlaylist(playlistId: String, tracks: List<TrackItem>): Boolean {
+        if (isCloudPlaylistId(playlistId) || isLocalOnlySyntheticPlaylist(playlistId)) return false
+        return tracks.any { InnerTubeClient.isRemoteSyncableTrack(it) }
+    }
+
+    data class PlaylistSyncPlan(
+        val shouldMutateLocal: Boolean,
+        val mergedTracks: List<TrackItem>,
+        val cloudIdsToDelete: List<String>,
+        val localIdsToUpload: List<String>
+    )
+
+    fun planPlaylistMerge(
+        remoteFetchResult: Result<Pair<String, List<TrackItem>>>,
+        localTracks: List<TrackItem>,
+        deletedVideoIds: Set<String>
+    ): PlaylistSyncPlan {
+        if (remoteFetchResult.isFailure) {
+            return PlaylistSyncPlan(
+                shouldMutateLocal = false,
+                mergedTracks = localTracks,
+                cloudIdsToDelete = emptyList(),
+                localIdsToUpload = emptyList()
+            )
+        }
+
+        val cloudTracks = remoteFetchResult.getOrNull()?.second.orEmpty()
+        val filteredCloudTracks = cloudTracks.filter { ct ->
+            ct.videoId !in deletedVideoIds && ct.id.removePrefix("youtube:") !in deletedVideoIds
+        }
+        val cloudTracksToDelete = cloudTracks.filter { ct ->
+            ct.videoId in deletedVideoIds || ct.id.removePrefix("youtube:") in deletedVideoIds
+        }.mapNotNull { it.videoId.takeIf { v -> v.isNotBlank() } }
+
+        val validLocalTracks = localTracks.filter { lt ->
+            lt.videoId !in deletedVideoIds && lt.id.removePrefix("youtube:") !in deletedVideoIds
+        }
+
+        return if (filteredCloudTracks.isNotEmpty()) {
+            val locallyAdded = validLocalTracks.filter { lt ->
+                filteredCloudTracks.none { ct -> ct.videoId == lt.videoId } &&
+                    InnerTubeClient.isRemoteSyncableTrack(lt)
+            }
+            val mergedTracks = filteredCloudTracks.toMutableList().apply { addAll(locallyAdded) }
+            val missingVideoIds = locallyAdded.mapNotNull { it.videoId.takeIf { v -> v.isNotBlank() } }
+            PlaylistSyncPlan(
+                shouldMutateLocal = true,
+                mergedTracks = mergedTracks,
+                cloudIdsToDelete = cloudTracksToDelete,
+                localIdsToUpload = missingVideoIds
+            )
+        } else if (validLocalTracks.isNotEmpty()) {
+            // Preserve valid local tracks without blindly uploading stale local diffs when cloud returned empty.
+            PlaylistSyncPlan(
+                shouldMutateLocal = true,
+                mergedTracks = validLocalTracks,
+                cloudIdsToDelete = cloudTracksToDelete,
+                localIdsToUpload = emptyList()
+            )
+        } else {
+            PlaylistSyncPlan(
+                shouldMutateLocal = true,
+                mergedTracks = emptyList(),
+                cloudIdsToDelete = cloudTracksToDelete,
+                localIdsToUpload = emptyList()
+            )
+        }
+    }
+}
+
 sealed class AccountSyncState {
     data object Idle : AccountSyncState()
     data class Syncing(val message: String) : AccountSyncState()
@@ -124,15 +208,13 @@ class AccountSyncManager private constructor(private val appContext: Context) {
                 if (isIgnoredSystemPlaylist(localPlaylist.id, localPlaylist.name)) {
                     continue
                 }
-                val isCloudPlaylist = localPlaylist.id.startsWith("PL") ||
-                        localPlaylist.id.startsWith("VL") ||
-                        localPlaylist.id.startsWith("RD") ||
-                        localPlaylist.id.startsWith("MP")
-
-                if (!isCloudPlaylist) {
+                if (AccountSyncPolicy.isLocalOnlySyntheticPlaylist(localPlaylist.id)) {
+                    continue
+                }
+                if (!AccountSyncPolicy.isCloudPlaylistId(localPlaylist.id)) {
                     try {
                         val tracks = localDatabase.getPlaylistTracks(localPlaylist.id)
-                        if (tracks.isNotEmpty()) {
+                        if (AccountSyncPolicy.shouldUploadLocalPlaylist(localPlaylist.id, tracks)) {
                             // Check if a playlist with this title already exists on YouTube Music
                             val existingRemote = remotePlaylists.find {
                                 it.title.trim().equals(localPlaylist.name.trim(), ignoreCase = true)
@@ -143,7 +225,9 @@ class AccountSyncManager private constructor(private val appContext: Context) {
                                 localDatabase.updatePlaylistId(localPlaylist.id, existingRemote.id)
                             } else {
                                 AppLogger.i("AccountSyncManager: Uploading new playlist '${localPlaylist.name}' to Google Account...")
-                                val videoIds = tracks.mapNotNull { it.videoId.takeIf { vid -> vid.isNotBlank() } }
+                                val videoIds = tracks
+                                    .filter { InnerTubeClient.isRemoteSyncableTrack(it) }
+                                    .mapNotNull { it.videoId.takeIf { vid -> vid.isNotBlank() } }
                                 val remoteId = innerTube.createRemotePlaylist(localPlaylist.name, "PRIVATE", videoIds)
                                 if (!remoteId.isNullOrBlank()) {
                                     if (videoIds.size > 50) {
@@ -192,63 +276,33 @@ class AccountSyncManager private constructor(private val appContext: Context) {
                         customId = remotePlaylist.id
                     )
 
-                    // Fetch tracks for this playlist with scoped pagination
-                    val (_, cloudTracks) = innerTube.getPlaylist(remotePlaylist.id)
+                    // Fetch tracks for this playlist with strict scoped pagination (never falls back to search/recommendations)
+                    val remoteResult = innerTube.getPlaylistResult(remotePlaylist.id)
+                    if (remoteResult.isFailure) {
+                        AppLogger.w("AccountSyncManager: Skipping track merge for '${remotePlaylist.title}' (${remotePlaylist.id}) because remote fetch failed: ${remoteResult.exceptionOrNull()?.message}")
+                        continue
+                    }
+
                     val localTracks = localDatabase.getPlaylistTracks(remotePlaylist.id)
                     val deletedVideoIds = localDatabase.getDeletedVideoIdsForPlaylist(remotePlaylist.id)
+                    val plan = AccountSyncPolicy.planPlaylistMerge(remoteResult, localTracks, deletedVideoIds)
 
-                    // 1. Filter out any cloud tracks that the user explicitly deleted locally!
-                    val filteredCloudTracks = cloudTracks.filter { ct ->
-                        ct.videoId !in deletedVideoIds && ct.id.removePrefix("youtube:") !in deletedVideoIds
-                    }
-
-                    // 2. If YouTube Music still contains tracks that were deleted locally, purge them from remote
-                    val cloudTracksToDelete = cloudTracks.filter { ct ->
-                        ct.videoId in deletedVideoIds || ct.id.removePrefix("youtube:") in deletedVideoIds
-                    }
-                    if (cloudTracksToDelete.isNotEmpty()) {
-                        AppLogger.i("AccountSyncManager: Purging ${cloudTracksToDelete.size} locally deleted tracks from remote playlist ${remotePlaylist.id}")
-                        for (delTrack in cloudTracksToDelete) {
+                    if (plan.cloudIdsToDelete.isNotEmpty()) {
+                        AppLogger.i("AccountSyncManager: Purging ${plan.cloudIdsToDelete.size} locally deleted tracks from remote playlist ${remotePlaylist.id}")
+                        for (delVideoId in plan.cloudIdsToDelete) {
                             try {
-                                innerTube.removeTrackFromRemotePlaylist(remotePlaylist.id, delTrack.videoId)
+                                innerTube.removeTrackFromRemotePlaylist(remotePlaylist.id, delVideoId)
                             } catch (e: Exception) {
-                                AppLogger.w("Failed to purge remote track ${delTrack.videoId}: ${e.message}")
+                                AppLogger.w("Failed to purge remote track $delVideoId: ${e.message}")
                             }
                         }
                     }
 
-                    if (filteredCloudTracks.isNotEmpty()) {
-                        // Keep any locally added tracks that are NOT in filteredCloudTracks and NOT deleted
-                        val locallyAdded = localTracks.filter { lt ->
-                            filteredCloudTracks.none { ct -> ct.videoId == lt.videoId } &&
-                                    lt.videoId !in deletedVideoIds &&
-                                    lt.id.removePrefix("youtube:") !in deletedVideoIds
-                        }
-
-                        val mergedTracks = filteredCloudTracks.toMutableList().apply { addAll(locallyAdded) }
-                        localDatabase.replacePlaylistTracks(remotePlaylist.id, mergedTracks)
-
-                        // Push genuinely new locally-added tracks to YouTube Music
-                        val missingVideoIds = locallyAdded.mapNotNull { it.videoId.takeIf { v -> v.isNotBlank() } }
-                        if (missingVideoIds.isNotEmpty()) {
-                            innerTube.addTracksToRemotePlaylist(remotePlaylist.id, missingVideoIds)
-                        }
-                    } else if (localTracks.isNotEmpty()) {
-                        val validLocalTracks = localTracks.filter { lt ->
-                            lt.videoId !in deletedVideoIds && lt.id.removePrefix("youtube:") !in deletedVideoIds
-                        }
-                        if (validLocalTracks.isNotEmpty()) {
-                            AppLogger.w("AccountSyncManager: Cloud returned 0 tracks for ${remotePlaylist.title}; preserving ${validLocalTracks.size} valid local tracks")
-                            localDatabase.replacePlaylistTracks(remotePlaylist.id, validLocalTracks)
-                            val missingVideoIds = validLocalTracks.mapNotNull { it.videoId.takeIf { v -> v.isNotBlank() } }
-                            if (missingVideoIds.isNotEmpty()) {
-                                innerTube.addTracksToRemotePlaylist(remotePlaylist.id, missingVideoIds)
-                            }
-                        } else {
-                            localDatabase.replacePlaylistTracks(remotePlaylist.id, emptyList())
-                        }
-                    } else {
-                        localDatabase.replacePlaylistTracks(remotePlaylist.id, emptyList())
+                    if (plan.shouldMutateLocal) {
+                        localDatabase.replacePlaylistTracks(remotePlaylist.id, plan.mergedTracks)
+                    }
+                    if (plan.localIdsToUpload.isNotEmpty()) {
+                        innerTube.addTracksToRemotePlaylist(remotePlaylist.id, plan.localIdsToUpload)
                     }
                     playlistsCount++
                 } catch (e: Exception) {

@@ -50,13 +50,13 @@ fun SleepTimerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1E1720),
+        containerColor = Color(0xFF181818),
         shape = RoundedCornerShape(24.dp),
         icon = {
             Icon(
                 imageVector = Icons.Default.Bedtime,
                 contentDescription = null,
-                tint = Color(0xFFF3D7EC),
+                tint = Color(0xFFEAEAEA),
                 modifier = Modifier.size(28.dp)
             )
         },
@@ -75,7 +75,7 @@ fun SleepTimerDialog(
                     Text(
                         text = activeLabel,
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color(0xFFF3D7EC)
+                        color = Color(0xFFEAEAEA)
                     )
                 }
             }
@@ -118,7 +118,7 @@ fun SleepTimerDialog(
                             fontSize = 15.sp,
                             fontWeight = if (sleepTimerState.pauseWhenSongEnds) FontWeight.SemiBold else FontWeight.Normal
                         ),
-                        color = if (sleepTimerState.pauseWhenSongEnds) Color(0xFFF3D7EC) else TextSecondary
+                        color = if (sleepTimerState.pauseWhenSongEnds) Color(0xFFEAEAEA) else TextSecondary
                     )
                 }
             }

@@ -257,7 +257,7 @@ fun ChartsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
-                        .background(if (isSelected) Color(0xFF33203D) else Color(0xFF19121E))
+                        .background(if (isSelected) Color(0xFF2A2A2A) else Color(0xFF181818))
                         .border(
                             1.dp,
                             if (isSelected) ElectricViolet else CardBorder,

@@ -342,8 +342,8 @@ fun PlaylistDetailView(
                                 }
                             },
                             colors = TextFieldDefaults.colors(
-                                focusedContainerColor = Color(0xFF1E1724),
-                                unfocusedContainerColor = Color(0xFF1E1724),
+                                focusedContainerColor = Color(0xFF181818),
+                                unfocusedContainerColor = Color(0xFF181818),
                                 focusedTextColor = TextPrimary,
                                 unfocusedTextColor = TextPrimary,
                                 focusedIndicatorColor = BlushRose,
@@ -579,7 +579,7 @@ fun PlaylistDetailView(
                                 DropdownMenu(
                                     expanded = showSortDropdown,
                                     onDismissRequest = { showSortDropdown = false },
-                                    modifier = Modifier.background(Color(0xFF1E1724))
+                                    modifier = Modifier.background(Color(0xFF181818))
                                 ) {
                                     PlaylistSortOrder.values().forEach { order ->
                                         DropdownMenuItem(
@@ -786,8 +786,8 @@ fun PlaylistDetailView(
                         label = { Text("Playlist Name") },
                         singleLine = true,
                         colors = TextFieldDefaults.colors(
-                            focusedContainerColor = Color(0xFF1E1724),
-                            unfocusedContainerColor = Color(0xFF1E1724),
+                            focusedContainerColor = Color(0xFF181818),
+                            unfocusedContainerColor = Color(0xFF181818),
                             focusedTextColor = TextPrimary,
                             unfocusedTextColor = TextPrimary,
                             focusedIndicatorColor = BlushRose
@@ -800,8 +800,8 @@ fun PlaylistDetailView(
                         label = { Text("Description (Optional)") },
                         maxLines = 3,
                         colors = TextFieldDefaults.colors(
-                            focusedContainerColor = Color(0xFF1E1724),
-                            unfocusedContainerColor = Color(0xFF1E1724),
+                            focusedContainerColor = Color(0xFF181818),
+                            unfocusedContainerColor = Color(0xFF181818),
                             focusedTextColor = TextPrimary,
                             unfocusedTextColor = TextPrimary,
                             focusedIndicatorColor = BlushRose
@@ -833,7 +833,7 @@ fun PlaylistDetailView(
                     Text("Cancel", color = TextSecondary)
                 }
             },
-            containerColor = Color(0xFF1D1623)
+            containerColor = Color(0xFF181818)
         )
     }
 
@@ -871,7 +871,7 @@ fun PlaylistDetailView(
                     Text("Cancel", color = TextSecondary)
                 }
             },
-            containerColor = Color(0xFF1D1623)
+            containerColor = Color(0xFF181818)
         )
     }
 
@@ -916,7 +916,7 @@ fun ReorderTrackRow(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF1E1724))
+            .background(Color(0xFF181818))
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1007,7 +1007,7 @@ fun PlaylistArtCollage(
     if (artList.isEmpty()) {
         Box(
             modifier = modifier.background(
-                Brush.linearGradient(listOf(Color(0xFF2C2233), Color(0xFF1B1522)))
+                Brush.linearGradient(listOf(Color(0xFF282828), Color(0xFF181818)))
             ),
             contentAlignment = Alignment.Center
         ) {

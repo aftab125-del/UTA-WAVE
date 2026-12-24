@@ -1003,11 +1003,31 @@ class InnerTubeClient(
         }
     }
 
-    suspend fun getPlaylist(playlistId: String): Pair<String, List<TrackItem>> = withContext(Dispatchers.IO) {
+    data class PlaylistPageParseResult(
+        val continuationToken: String?,
+        val hasPlaylistContainer: Boolean
+    )
+
+    internal fun extractPlaylistTracksScopedForTest(
+        json: JSONObject,
+        outTracks: MutableList<TrackItem>,
+        isContinuation: Boolean = false
+    ): PlaylistPageParseResult = parsePlaylistPageScoped(json, outTracks, isContinuation)
+
+    suspend fun getPlaylist(playlistId: String): Pair<String, List<TrackItem>> =
+        getPlaylistResult(playlistId).getOrElse { Pair("YouTube Playlist", emptyList()) }
+
+    /**
+     * Fetches a YouTube / YouTube Music playlist strictly from verified playlist shelves and
+     * continuations. Never falls back to search queries or unscoped recommendation scraping.
+     */
+    suspend fun getPlaylistResult(playlistId: String): Result<Pair<String, List<TrackItem>>> = withContext(Dispatchers.IO) {
         refreshVisitorDataIfNeeded()
         val cleanId = extractYouTubePlaylistId(playlistId)
         val browseId = if (cleanId.startsWith("VL")) cleanId else "VL$cleanId"
         AppLogger.i("Fetching playlist cleanId: $cleanId, browseId: $browseId")
+
+        var lastError: Throwable? = null
 
         try {
             val payload = JSONObject().apply {
@@ -1031,7 +1051,8 @@ class InnerTubeClient(
                     if (body != null) {
                         val root = JSONObject(body)
                         val tracks = mutableListOf<TrackItem>()
-                        var nextContinuation = parsePlaylistTracksScoped(root, tracks)
+                        val initialResult = parsePlaylistPageScoped(root, tracks, isContinuation = false)
+                        var nextContinuation = initialResult.continuationToken
 
                         // Follow InnerTube continuation tokens to fetch all pages (100, 200, 500+ tracks)
                         var pagesFetched = 0
@@ -1063,11 +1084,12 @@ class InnerTubeClient(
                                 val contBody = contResponse.body?.string() ?: break
                                 val contJson = JSONObject(contBody)
                                 val initialCount = tracks.size
-                                nextContinuation = parsePlaylistTracksScoped(contJson, tracks)
+                                val contResult = parsePlaylistPageScoped(contJson, tracks, isContinuation = true)
+                                nextContinuation = contResult.continuationToken
                                 val addedCount = tracks.size - initialCount
                                 AppLogger.i("Playlist continuation page $pagesFetched added $addedCount tracks (total: ${tracks.size})")
 
-                                if (addedCount == 0) break
+                                if (addedCount == 0 || !contResult.hasPlaylistContainer) break
                             } catch (e: Exception) {
                                 AppLogger.w("Playlist continuation error on page $pagesFetched: ${e.message}")
                                 break
@@ -1105,10 +1127,13 @@ class InnerTubeClient(
                                 val header = root.optJSONObject("header")
                                     ?.optJSONObject("musicResponsiveHeaderRenderer")
                                     ?: root.optJSONObject("header")?.optJSONObject("musicDetailHeaderRenderer")
+                                    ?: root.optJSONObject("header")?.optJSONObject("playlistHeaderRenderer")
                                 title = header?.optJSONObject("title")
                                     ?.optJSONArray("runs")
                                     ?.optJSONObject(0)
-                                    ?.optString("text", "") ?: ""
+                                    ?.optString("text", "")
+                                    ?: header?.optJSONObject("title")?.optString("simpleText", "")
+                                    ?: ""
                             }
                         } catch (e: Exception) {
                             AppLogger.w("Could not extract playlist title: ${e.message}")
@@ -1118,19 +1143,22 @@ class InnerTubeClient(
                             title = "Imported Playlist"
                         }
 
-                        if (tracks.isNotEmpty()) {
+                        if (tracks.isNotEmpty() || initialResult.hasPlaylistContainer) {
                             val filtered = applyContentFilters(tracks)
                             AppLogger.i("Successfully parsed ${tracks.size} tracks (${filtered.size} after filters) from playlist: $title")
-                            return@withContext Pair(title, filtered)
+                            return@withContext Result.success(Pair(title, filtered))
                         }
                     }
+                } else {
+                    lastError = IllegalStateException("WEB_REMIX playlist browse HTTP ${response.code}")
                 }
             }
         } catch (e: Exception) {
+            lastError = e
             AppLogger.e("Failed to get playlist: ${e.message}", e)
         }
 
-        // Fallback 2: If WEB_REMIX returned 0, try standard WEB client for standard YouTube playlists
+        // Fallback 2: Try standard WEB client for public/standard YouTube playlists
         try {
             AppLogger.i("Trying WEB client fallback for playlist: $browseId")
             val webPayload = JSONObject().apply {
@@ -1147,6 +1175,12 @@ class InnerTubeClient(
                 .url("https://www.youtube.com/youtubei/v1/browse")
                 .header("Content-Type", "application/json")
                 .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+                .apply {
+                    if (!authCookie.isNullOrBlank()) {
+                        addHeader("Cookie", authCookie!!)
+                        addHeader("Origin", "https://www.youtube.com")
+                    }
+                }
                 .post(webPayload.toString().toRequestBody(JSON_MEDIA_TYPE))
                 .build()
 
@@ -1156,7 +1190,8 @@ class InnerTubeClient(
                     if (webBody != null) {
                         val webRoot = JSONObject(webBody)
                         val webTracks = mutableListOf<TrackItem>()
-                        var webCont = parsePlaylistTracksScoped(webRoot, webTracks)
+                        val webInitial = parsePlaylistPageScoped(webRoot, webTracks, isContinuation = false)
+                        var webCont = webInitial.continuationToken
 
                         // Follow WEB client continuations
                         var webPages = 0
@@ -1177,6 +1212,12 @@ class InnerTubeClient(
                                     .url("https://www.youtube.com/youtubei/v1/browse?continuation=$webCont")
                                     .header("Content-Type", "application/json")
                                     .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+                                    .apply {
+                                        if (!authCookie.isNullOrBlank()) {
+                                            addHeader("Cookie", authCookie!!)
+                                            addHeader("Origin", "https://www.youtube.com")
+                                        }
+                                    }
                                     .post(cPayload.toString().toRequestBody(JSON_MEDIA_TYPE))
                                     .build()
                                 val cResp = client.newCall(cReq).execute()
@@ -1184,9 +1225,10 @@ class InnerTubeClient(
                                 val cBody = cResp.body?.string() ?: break
                                 val cJson = JSONObject(cBody)
                                 val initial = webTracks.size
-                                webCont = parsePlaylistTracksScoped(cJson, webTracks)
+                                val cResult = parsePlaylistPageScoped(cJson, webTracks, isContinuation = true)
+                                webCont = cResult.continuationToken
                                 val added = webTracks.size - initial
-                                if (added == 0) break
+                                if (added == 0 || !cResult.hasPlaylistContainer) break
                             } catch (e: Exception) {
                                 break
                             }
@@ -1196,21 +1238,22 @@ class InnerTubeClient(
                             ?.optJSONObject("playlistMetadataRenderer")
                             ?.optString("title", "YouTube Playlist")
                             ?: "YouTube Playlist"
-                        if (webTracks.isNotEmpty()) {
+                        if (webTracks.isNotEmpty() || webInitial.hasPlaylistContainer) {
                             val filteredWeb = applyContentFilters(webTracks)
                             AppLogger.i("Successfully parsed ${webTracks.size} tracks (${filteredWeb.size} after filters) via WEB client fallback: $webTitle")
-                            return@withContext Pair(webTitle, filteredWeb)
+                            return@withContext Result.success(Pair(webTitle, filteredWeb))
                         }
                     }
+                } else {
+                    lastError = IllegalStateException("WEB playlist browse HTTP ${resp.code}")
                 }
             }
         } catch (e: Exception) {
+            lastError = e
             AppLogger.e("WEB fallback failed: ${e.message}", e)
         }
 
-        // Fallback 3: search for playlist title or query
-        val searchFallback = search(cleanId)
-        Pair("YouTube Playlist", searchFallback)
+        Result.failure(lastError ?: IllegalStateException("Unrecognized or unavailable playlist response for $cleanId"))
     }
 
     suspend fun resolveStreamUrl(
@@ -2444,46 +2487,36 @@ class InnerTubeClient(
      * solely belonging to that playlist shelf, preventing recommended/suggested carousels
      * from polluting user playlists.
      */
-    private fun parsePlaylistTracksScoped(json: JSONObject, outTracks: MutableList<TrackItem>): String? {
-        // 1. Check for continuationContents -> musicPlaylistShelfContinuation / playlistVideoListContinuation
+    private fun parsePlaylistTracksScoped(json: JSONObject, outTracks: MutableList<TrackItem>): String? =
+        parsePlaylistPageScoped(json, outTracks, isContinuation = false).continuationToken
+
+    private fun parsePlaylistPageScoped(
+        json: JSONObject,
+        outTracks: MutableList<TrackItem>,
+        isContinuation: Boolean
+    ): PlaylistPageParseResult {
+        // 1. Check continuationContents -> musicPlaylistShelfContinuation / playlistVideoListContinuation
         val contShelf = json.optJSONObject("continuationContents")?.optJSONObject("musicPlaylistShelfContinuation")
             ?: json.optJSONObject("continuationContents")?.optJSONObject("playlistVideoListContinuation")
             ?: json.optJSONObject("musicPlaylistShelfContinuation")
             ?: json.optJSONObject("playlistVideoListContinuation")
 
-        val shelf = contShelf ?: findPlaylistShelf(json)
+        // 2. Check onResponseReceivedActions -> appendContinuationItemsAction (WEB & modern continuation payloads)
+        val appendedItems = if (isContinuation || contShelf == null) {
+            extractContinuationActionItems(json)
+        } else {
+            null
+        }
 
+        if (appendedItems != null) {
+            val token = collectTracksFromShelfArray(appendedItems, outTracks)
+            return PlaylistPageParseResult(continuationToken = token, hasPlaylistContainer = true)
+        }
+
+        val shelf = contShelf ?: findPlaylistShelf(json)
         if (shelf != null) {
             val contents = shelf.optJSONArray("contents")
-            var contToken: String? = null
-
-            if (contents != null) {
-                for (i in 0 until contents.length()) {
-                    val item = contents.optJSONObject(i) ?: continue
-
-                    // Check if item is a track
-                    val track = item.optJSONObject("musicResponsiveListItemRenderer")?.let { parseTrackRenderer(it) }
-                        ?: item.optJSONObject("playlistVideoRenderer")?.let { parsePlaylistVideoRenderer(it) }
-                        ?: item.optJSONObject("playlistPanelVideoRenderer")?.let { parsePlaylistPanelVideoRenderer(it) }
-
-                    if (track != null) {
-                        if (outTracks.none { it.videoId == track.videoId }) {
-                            outTracks.add(track)
-                        }
-                    }
-
-                    // Check if item is a continuationItemRenderer
-                    val contItem = item.optJSONObject("continuationItemRenderer")
-                    if (contItem != null) {
-                        val token = contItem.optJSONObject("continuationEndpoint")
-                            ?.optJSONObject("continuationCommand")
-                            ?.optString("token")
-                        if (!token.isNullOrBlank()) {
-                            contToken = token
-                        }
-                    }
-                }
-            }
+            var contToken = collectTracksFromShelfArray(contents, outTracks)
 
             // Also check shelf continuations array
             if (contToken.isNullOrBlank()) {
@@ -2498,61 +2531,142 @@ class InnerTubeClient(
                 }
             }
 
-            return contToken
+            return PlaylistPageParseResult(continuationToken = contToken, hasPlaylistContainer = true)
         }
 
-        // Fallback for non-standard structures: parse only if no shelf could be identified
-        val initialSize = outTracks.size
-        parseTracksRecursively(json, outTracks)
-        return if (outTracks.size > initialSize) extractBrowseContinuationToken(json) else null
+        // Empty playlists may omit musicPlaylistShelfRenderer while still returning a valid playlist header.
+        val hasPlaylistHeader = json.optJSONObject("header")?.let { h ->
+            h.has("musicEditablePlaylistDetailHeaderRenderer") ||
+                h.has("musicResponsiveHeaderRenderer") ||
+                h.has("musicDetailHeaderRenderer") ||
+                h.has("playlistHeaderRenderer")
+        } == true || hasEmptyPlaylistHeaderInTabs(json)
+
+        return PlaylistPageParseResult(continuationToken = null, hasPlaylistContainer = hasPlaylistHeader)
+    }
+
+    private fun extractContinuationActionItems(json: JSONObject): JSONArray? {
+        val actions = json.optJSONArray("onResponseReceivedActions") ?: return null
+        val merged = JSONArray()
+        var found = false
+        for (i in 0 until actions.length()) {
+            val appendAction = actions.optJSONObject(i)?.optJSONObject("appendContinuationItemsAction") ?: continue
+            val targetId = appendAction.optString("targetId", "").lowercase(Locale.ROOT)
+            if (targetId.contains("suggest") || targetId.contains("recommend")) continue
+            val items = appendAction.optJSONArray("continuationItems") ?: continue
+            found = true
+            for (j in 0 until items.length()) {
+                merged.put(items.opt(j))
+            }
+        }
+        return if (found) merged else null
+    }
+
+    private fun collectTracksFromShelfArray(contents: JSONArray?, outTracks: MutableList<TrackItem>): String? {
+        var contToken: String? = null
+        if (contents == null) return null
+
+        for (i in 0 until contents.length()) {
+            val item = contents.optJSONObject(i) ?: continue
+
+            val track = item.optJSONObject("musicResponsiveListItemRenderer")?.let { parseTrackRenderer(it) }
+                ?: item.optJSONObject("playlistVideoRenderer")?.let { parsePlaylistVideoRenderer(it) }
+                ?: item.optJSONObject("playlistPanelVideoRenderer")?.let { parsePlaylistPanelVideoRenderer(it) }
+
+            if (track != null && outTracks.none { it.videoId == track.videoId }) {
+                outTracks.add(track)
+            }
+
+            val contItem = item.optJSONObject("continuationItemRenderer")
+            if (contItem != null) {
+                val token = contItem.optJSONObject("continuationEndpoint")
+                    ?.optJSONObject("continuationCommand")
+                    ?.optString("token")
+                if (!token.isNullOrBlank()) {
+                    contToken = token
+                }
+            }
+        }
+        return contToken
+    }
+
+    private fun hasEmptyPlaylistHeaderInTabs(obj: JSONObject): Boolean {
+        val contents = obj.optJSONObject("contents") ?: return false
+        val tabs = contents.optJSONObject("twoColumnBrowseResultsRenderer")?.optJSONArray("tabs")
+            ?: contents.optJSONObject("singleColumnBrowseResultsRenderer")?.optJSONArray("tabs")
+            ?: return false
+        val sectionContents = tabs.optJSONObject(0)
+            ?.optJSONObject("tabRenderer")
+            ?.optJSONObject("content")
+            ?.optJSONObject("sectionListRenderer")
+            ?.optJSONArray("contents")
+            ?: return false
+        for (i in 0 until sectionContents.length()) {
+            val item = sectionContents.optJSONObject(i) ?: continue
+            if (item.has("musicResponsiveHeaderRenderer") || item.has("musicEditablePlaylistDetailHeaderRenderer")) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun findPlaylistShelfFromSectionContents(sectionContents: JSONArray?): JSONObject? {
+        if (sectionContents == null) return null
+        for (i in 0 until sectionContents.length()) {
+            val item = sectionContents.optJSONObject(i) ?: continue
+            if (item.has("musicPlaylistShelfRenderer")) {
+                return item.optJSONObject("musicPlaylistShelfRenderer")
+            }
+            if (item.has("playlistVideoListRenderer")) {
+                return item.optJSONObject("playlistVideoListRenderer")
+            }
+            if (item.has("itemSectionRenderer")) {
+                val isrContents = item.optJSONObject("itemSectionRenderer")?.optJSONArray("contents") ?: continue
+                for (j in 0 until isrContents.length()) {
+                    val isrItem = isrContents.optJSONObject(j) ?: continue
+                    if (isrItem.has("playlistVideoListRenderer")) {
+                        return isrItem.optJSONObject("playlistVideoListRenderer")
+                    }
+                    if (isrItem.has("musicPlaylistShelfRenderer")) {
+                        return isrItem.optJSONObject("musicPlaylistShelfRenderer")
+                    }
+                }
+            }
+        }
+        return null
     }
 
     private fun findPlaylistShelf(obj: JSONObject): JSONObject? {
         if (obj.has("musicPlaylistShelfRenderer")) return obj.optJSONObject("musicPlaylistShelfRenderer")
         if (obj.has("playlistVideoListRenderer")) return obj.optJSONObject("playlistVideoListRenderer")
 
-        // Look specifically in twoColumnBrowseResultsRenderer -> secondaryContents or tabs
-        val twoCol = obj.optJSONObject("contents")?.optJSONObject("twoColumnBrowseResultsRenderer")
+        val contents = obj.optJSONObject("contents") ?: return null
+
+        val twoCol = contents.optJSONObject("twoColumnBrowseResultsRenderer")
         if (twoCol != null) {
             val secContents = twoCol.optJSONObject("secondaryContents")
                 ?.optJSONObject("sectionListRenderer")
                 ?.optJSONArray("contents")
-            if (secContents != null) {
-                for (i in 0 until secContents.length()) {
-                    val item = secContents.optJSONObject(i) ?: continue
-                    if (item.has("musicPlaylistShelfRenderer")) {
-                        return item.optJSONObject("musicPlaylistShelfRenderer")
-                    }
-                }
-            }
+            findPlaylistShelfFromSectionContents(secContents)?.let { return it }
 
             val tabs = twoCol.optJSONArray("tabs")
-            if (tabs != null && tabs.length() > 0) {
-                val tabContents = tabs.optJSONObject(0)
-                    ?.optJSONObject("tabRenderer")
-                    ?.optJSONObject("content")
-                    ?.optJSONObject("sectionListRenderer")
-                    ?.optJSONArray("contents")
-                if (tabContents != null) {
-                    for (i in 0 until tabContents.length()) {
-                        val item = tabContents.optJSONObject(i) ?: continue
-                        if (item.has("musicPlaylistShelfRenderer")) {
-                            return item.optJSONObject("musicPlaylistShelfRenderer")
-                        }
-                        if (item.has("itemSectionRenderer")) {
-                            val isrContents = item.optJSONObject("itemSectionRenderer")?.optJSONArray("contents")
-                            if (isrContents != null) {
-                                for (j in 0 until isrContents.length()) {
-                                    val isrItem = isrContents.optJSONObject(j) ?: continue
-                                    if (isrItem.has("playlistVideoListRenderer")) {
-                                        return isrItem.optJSONObject("playlistVideoListRenderer")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            val tabContents = tabs?.optJSONObject(0)
+                ?.optJSONObject("tabRenderer")
+                ?.optJSONObject("content")
+                ?.optJSONObject("sectionListRenderer")
+                ?.optJSONArray("contents")
+            findPlaylistShelfFromSectionContents(tabContents)?.let { return it }
+        }
+
+        val singleCol = contents.optJSONObject("singleColumnBrowseResultsRenderer")
+        if (singleCol != null) {
+            val tabs = singleCol.optJSONArray("tabs")
+            val tabContents = tabs?.optJSONObject(0)
+                ?.optJSONObject("tabRenderer")
+                ?.optJSONObject("content")
+                ?.optJSONObject("sectionListRenderer")
+                ?.optJSONArray("contents")
+            findPlaylistShelfFromSectionContents(tabContents)?.let { return it }
         }
 
         return null
@@ -3657,9 +3771,9 @@ class InnerTubeClient(
      */
     suspend fun fetchLikedMusicTracks(): List<TrackItem> = withContext(Dispatchers.IO) {
         if (authCookie.isNullOrBlank()) return@withContext emptyList()
-        val (_, lmTracks) = getPlaylist("LM")
-        if (lmTracks.isNotEmpty()) {
-            return@withContext lmTracks
+        val lmResult = getPlaylistResult("LM").getOrNull()?.second.orEmpty()
+        if (lmResult.isNotEmpty()) {
+            return@withContext lmResult
         }
         refreshVisitorDataIfNeeded()
         val outTracks = mutableListOf<TrackItem>()
@@ -3680,7 +3794,7 @@ class InnerTubeClient(
             client.newCall(request).execute().use { response ->
                 if (response.isSuccessful) {
                     val body = response.body?.string() ?: return@use
-                    var cont = parsePlaylistTracksScoped(JSONObject(body), outTracks)
+                    var cont = parsePlaylistPageScoped(JSONObject(body), outTracks, isContinuation = false).continuationToken
                     var pages = 0
                     while (!cont.isNullOrBlank() && pages < 20) {
                         pages++
@@ -3704,7 +3818,11 @@ class InnerTubeClient(
                                 cont = null
                             } else {
                                 val crBody = cr.body?.string()
-                                cont = if (crBody != null) parsePlaylistTracksScoped(JSONObject(crBody), outTracks) else null
+                                cont = if (crBody != null) {
+                                    parsePlaylistPageScoped(JSONObject(crBody), outTracks, isContinuation = true).continuationToken
+                                } else {
+                                    null
+                                }
                             }
                         }
                         if (outTracks.size == addedBefore) break
@@ -3714,7 +3832,7 @@ class InnerTubeClient(
         } catch (e: Exception) {
             AppLogger.w("fetchLikedMusicTracks error: ${e.message}")
         }
-        outTracks
+        applyContentFilters(outTracks)
     }
 
     /** Likes or removes like on a track in the user's YouTube Music account. */

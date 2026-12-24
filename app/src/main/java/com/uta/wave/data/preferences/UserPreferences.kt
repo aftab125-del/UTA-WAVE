@@ -3,6 +3,7 @@ package com.uta.wave.data.preferences
 import android.content.Context
 import android.content.SharedPreferences
 import com.uta.wave.data.canvas.CanvasPlaybackSupport
+import com.uta.wave.data.canvas.PlayerVisualMode
 import com.uta.wave.data.innertube.IpVersion
 import com.uta.wave.player.HistoryPolicy
 import com.uta.wave.player.SponsorBlockCategories
@@ -16,14 +17,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 data class AppSettings(
-    // Appearance & Themes (EchoMusic Theme & Colors System)
-    val themeMode: String = "OBSIDIAN",            // OBSIDIAN (Default), AMOLED, DIM, SYSTEM, LIGHT
-    val darkMode: String = "ON",                   // AUTO (Follow System), ON (Dark), OFF (Light)
-    val pureBlack: Boolean = false,                // True AMOLED pitch-black
-    val pureBlackMiniPlayer: Boolean = false,      // OLED true black miniplayer
-    val isDynamicPalette: Boolean = true,          // Dynamic color palette (Wallpaper Material You on Android 12+)
-    val isMonochrome: Boolean = false,             // High-contrast monochrome grayscale palette
-    val accentColorHex: String = "#F2AEC7",        // Blush Pink (#F2AEC7), Violet (#A855F7), Sky Blue (#38BDF8), Emerald (#10B981), Amber (#F59E0B)
+    // Appearance & Themes (Locked Permanently to Dark Monochrome)
+    val themeMode: String = "MONOCHROME",          // Fixed dark monochromatic palette
+    val darkMode: String = "ON",                   // Locked dark mode
+    val pureBlack: Boolean = false,
+    val pureBlackMiniPlayer: Boolean = false,
+    val isDynamicPalette: Boolean = false,         // Dynamic palette disabled
+    val isMonochrome: Boolean = true,              // Permanent dark monochrome
+    val accentColorHex: String = "#EAEAEA",        // Locked neutral monochrome accent
     val fontScale: Float = 1.0f,                   // 0.9f, 1.0f, 1.15f
     val densityScaleFactor: Float = 1.0f,          // 0.75f .. 1.35f display DPI scaler
     val useLiveMeshBackground: Boolean = false,    // Animated atmospheric live-mesh background
@@ -272,13 +273,13 @@ class UserPreferences private constructor(context: Context) {
 
     private fun loadSettings(): AppSettings {
         return AppSettings(
-            themeMode = prefs.getString("theme_mode", "OBSIDIAN") ?: "OBSIDIAN",
-            darkMode = prefs.getString("dark_mode", "ON") ?: "ON",
-            pureBlack = prefs.getBoolean("pure_black", false),
-            pureBlackMiniPlayer = prefs.getBoolean("pure_black_mini_player", false),
-            isDynamicPalette = prefs.getBoolean("is_dynamic_palette", true),
-            isMonochrome = prefs.getBoolean("is_monochrome", false),
-            accentColorHex = prefs.getString("accent_color_hex", "#F2AEC7") ?: "#F2AEC7",
+            themeMode = "MONOCHROME",
+            darkMode = "ON",
+            pureBlack = false,
+            pureBlackMiniPlayer = false,
+            isDynamicPalette = false,
+            isMonochrome = true,
+            accentColorHex = "#EAEAEA",
             fontScale = prefs.getFloat("font_scale", 1.0f),
             densityScaleFactor = prefs.getFloat("density_scale_factor", 1.0f),
             useLiveMeshBackground = prefs.getBoolean("use_live_mesh_background", false),
@@ -300,7 +301,8 @@ class UserPreferences private constructor(context: Context) {
             rotatingThumbnail = prefs.getBoolean("rotating_thumbnail", false),
             canvasThumbnailAnimation = prefs.getBoolean("canvas_thumbnail_animation", true),
             liveCanvasStyle = CanvasPlaybackSupport.normalizeLiveCanvasStyle(
-                prefs.getString("live_canvas_style", "ARTWORK_BOX") ?: "ARTWORK_BOX"
+                prefs.getString("live_canvas_style", CanvasPlaybackSupport.STYLE_FULL_BLEED)
+                    ?: CanvasPlaybackSupport.STYLE_FULL_BLEED
             ),
             lyricsAnimation = prefs.getString("lyrics_animation", "ALPHABET_V2") ?: "ALPHABET_V2",
             lyricsPosition = prefs.getString("lyrics_position", "LEFT") ?: "LEFT",
@@ -358,7 +360,7 @@ class UserPreferences private constructor(context: Context) {
             crossfadeDuration = prefs.getFloat("crossfade_duration", 5.0f),
             crossfadeGapless = prefs.getBoolean("crossfade_gapless", true),
             automixCrossfade = prefs.getBoolean("automix_crossfade", false),
-            automixDebugOverlay = prefs.getBoolean("automix_debug_overlay", false),
+            automixDebugOverlay = false,
             crossmixLength = prefs.getString("crossmix_length", "MEDIUM") ?: "MEDIUM",
             crossmixStyle = prefs.getString("crossmix_style", "AUTO") ?: "AUTO",
             enableBitPerfectUsbDac = prefs.getBoolean("enable_bit_perfect_usb_dac", false),
@@ -483,81 +485,43 @@ class UserPreferences private constructor(context: Context) {
         )
     }
 
-    // Appearance Updates (EchoMusic Theme & Colors)
-    fun updateDarkMode(mode: String) {
-        val calculatedTheme = when (mode) {
-            "OFF" -> "LIGHT"
-            "AUTO" -> "SYSTEM"
-            else -> if (_settingsFlow.value.pureBlack) "AMOLED" else "OBSIDIAN"
-        }
+    // Theme stays permanently dark monochromatic regardless of legacy callers.
+    private fun persistLockedMonochromeTheme() {
         prefs.edit()
-            .putString("dark_mode", mode)
-            .putString("theme_mode", calculatedTheme)
-            .apply()
-        _settingsFlow.update { it.copy(darkMode = mode, themeMode = calculatedTheme) }
-    }
-
-    fun updatePureBlack(enabled: Boolean) {
-        val calculatedTheme = if (enabled) "AMOLED" else "OBSIDIAN"
-        prefs.edit()
-            .putBoolean("pure_black", enabled)
-            .putString("theme_mode", calculatedTheme)
-            .apply()
-        _settingsFlow.update { it.copy(pureBlack = enabled, themeMode = calculatedTheme) }
-    }
-
-    fun updatePureBlackMiniPlayer(enabled: Boolean) {
-        prefs.edit().putBoolean("pure_black_mini_player", enabled).apply()
-        _settingsFlow.update { it.copy(pureBlackMiniPlayer = enabled) }
-    }
-
-    fun updateDynamicPalette(enabled: Boolean) {
-        prefs.edit().putBoolean("is_dynamic_palette", enabled).apply()
-        _settingsFlow.update { it.copy(isDynamicPalette = enabled) }
-    }
-
-    fun updateMonochrome(enabled: Boolean) {
-        val nextTheme = if (enabled) {
-            "MONOCHROME"
-        } else {
-            when (_settingsFlow.value.darkMode) {
-                "OFF" -> "LIGHT"
-                "AUTO" -> "SYSTEM"
-                else -> if (_settingsFlow.value.pureBlack) "AMOLED" else "OBSIDIAN"
-            }
-        }
-        prefs.edit()
-            .putBoolean("is_monochrome", enabled)
-            .putString("theme_mode", nextTheme)
-            .apply()
-        _settingsFlow.update { it.copy(isMonochrome = enabled, themeMode = nextTheme) }
-    }
-
-    fun updateThemeMode(theme: String) {
-        val (dark, amoled) = when (theme) {
-            "LIGHT" -> Pair("OFF", false)
-            "SYSTEM" -> Pair("AUTO", false)
-            "AMOLED" -> Pair("ON", true)
-            "MONOCHROME" -> Pair(_settingsFlow.value.darkMode, _settingsFlow.value.pureBlack)
-            else -> Pair("ON", false)
-        }
-        val mono = theme == "MONOCHROME"
-        prefs.edit()
-            .putString("theme_mode", theme)
-            .putString("dark_mode", dark)
-            .putBoolean("pure_black", amoled)
-            .putBoolean("is_monochrome", mono)
-            .apply()
-        _settingsFlow.update { it.copy(themeMode = theme, darkMode = dark, pureBlack = amoled, isMonochrome = mono) }
-    }
-
-    fun updateAccentColor(hex: String) {
-        prefs.edit()
-            .putString("accent_color_hex", hex)
+            .putString("theme_mode", "MONOCHROME")
+            .putString("dark_mode", "ON")
+            .putBoolean("pure_black", false)
+            .putBoolean("pure_black_mini_player", false)
             .putBoolean("is_dynamic_palette", false)
+            .putBoolean("is_monochrome", true)
+            .putString("accent_color_hex", "#EAEAEA")
             .apply()
-        _settingsFlow.update { it.copy(accentColorHex = hex, isDynamicPalette = false) }
+        _settingsFlow.update {
+            it.copy(
+                themeMode = "MONOCHROME",
+                darkMode = "ON",
+                pureBlack = false,
+                pureBlackMiniPlayer = false,
+                isDynamicPalette = false,
+                isMonochrome = true,
+                accentColorHex = "#EAEAEA"
+            )
+        }
     }
+
+    fun updateDarkMode(@Suppress("UNUSED_PARAMETER") mode: String) = persistLockedMonochromeTheme()
+
+    fun updatePureBlack(@Suppress("UNUSED_PARAMETER") enabled: Boolean) = persistLockedMonochromeTheme()
+
+    fun updatePureBlackMiniPlayer(@Suppress("UNUSED_PARAMETER") enabled: Boolean) = persistLockedMonochromeTheme()
+
+    fun updateDynamicPalette(@Suppress("UNUSED_PARAMETER") enabled: Boolean) = persistLockedMonochromeTheme()
+
+    fun updateMonochrome(@Suppress("UNUSED_PARAMETER") enabled: Boolean) = persistLockedMonochromeTheme()
+
+    fun updateThemeMode(@Suppress("UNUSED_PARAMETER") theme: String) = persistLockedMonochromeTheme()
+
+    fun updateAccentColor(@Suppress("UNUSED_PARAMETER") hex: String) = persistLockedMonochromeTheme()
 
     fun updateFontScale(scale: Float) {
         prefs.edit().putFloat("font_scale", scale).apply()
@@ -659,7 +623,9 @@ class UserPreferences private constructor(context: Context) {
     fun updateCanvasThumbnailAnimation(enabled: Boolean) {
         val currentStyle = currentSettings.liveCanvasStyle
         val nextStyle = if (enabled && currentStyle == CanvasPlaybackSupport.STYLE_OFF) {
-            CanvasPlaybackSupport.STYLE_ARTWORK_BOX
+            CanvasPlaybackSupport.resolveLiveCanvasTargetStyle(
+                prefs.getString("live_canvas_last_active_style", CanvasPlaybackSupport.STYLE_FULL_BLEED)
+            )
         } else {
             currentStyle
         }
@@ -678,15 +644,59 @@ class UserPreferences private constructor(context: Context) {
     fun updateLiveCanvasStyle(style: String) {
         val normalized = CanvasPlaybackSupport.normalizeLiveCanvasStyle(style)
         val enabled = normalized != CanvasPlaybackSupport.STYLE_OFF
-        prefs.edit()
+        val editor = prefs.edit()
             .putString("live_canvas_style", normalized)
             .putBoolean("canvas_thumbnail_animation", enabled)
-            .apply()
+        if (enabled) {
+            editor.putString("live_canvas_last_active_style", normalized)
+        }
+        editor.apply()
         _settingsFlow.update {
             it.copy(
                 liveCanvasStyle = normalized,
                 canvasThumbnailAnimation = enabled
             )
+        }
+    }
+
+    fun updatePlayerVisualMode(mode: PlayerVisualMode) {
+        when (mode) {
+            PlayerVisualMode.STATIC -> {
+                val activeBefore = currentSettings.liveCanvasStyle.takeIf {
+                    it == CanvasPlaybackSupport.STYLE_FULL_BLEED || it == CanvasPlaybackSupport.STYLE_ARTWORK_BOX
+                }
+                val editor = prefs.edit()
+                    .putString("live_canvas_style", CanvasPlaybackSupport.STYLE_OFF)
+                    .putBoolean("canvas_thumbnail_animation", false)
+                if (activeBefore != null) {
+                    editor.putString("live_canvas_last_active_style", activeBefore)
+                }
+                editor.apply()
+                _settingsFlow.update {
+                    it.copy(
+                        liveCanvasStyle = CanvasPlaybackSupport.STYLE_OFF,
+                        canvasThumbnailAnimation = false
+                    )
+                }
+            }
+            PlayerVisualMode.LIVE_CANVAS -> {
+                val targetStyle = CanvasPlaybackSupport.resolveLiveCanvasTargetStyle(
+                    prefs.getString("live_canvas_last_active_style", CanvasPlaybackSupport.STYLE_FULL_BLEED)
+                )
+                prefs.edit()
+                    .putBoolean("rotating_thumbnail", false)
+                    .putBoolean("canvas_thumbnail_animation", true)
+                    .putString("live_canvas_style", targetStyle)
+                    .putString("live_canvas_last_active_style", targetStyle)
+                    .apply()
+                _settingsFlow.update {
+                    it.copy(
+                        rotatingThumbnail = false,
+                        canvasThumbnailAnimation = true,
+                        liveCanvasStyle = targetStyle
+                    )
+                }
+            }
         }
     }
 
@@ -991,9 +1001,9 @@ class UserPreferences private constructor(context: Context) {
         _settingsFlow.update { it.copy(automixCrossfade = enabled) }
     }
 
-    fun updateAutomixDebugOverlay(enabled: Boolean) {
-        prefs.edit().putBoolean("automix_debug_overlay", enabled).apply()
-        _settingsFlow.update { it.copy(automixDebugOverlay = enabled) }
+    fun updateAutomixDebugOverlay(@Suppress("UNUSED_PARAMETER") enabled: Boolean) {
+        prefs.edit().putBoolean("automix_debug_overlay", false).apply()
+        _settingsFlow.update { it.copy(automixDebugOverlay = false) }
     }
 
     fun updateCrossmixLength(length: String) {

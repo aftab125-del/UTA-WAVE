@@ -215,19 +215,19 @@ fun AccountScreen(
                         Icon(
                             imageVector = Icons.Default.ContentCopy,
                             contentDescription = null,
-                            tint = Color(0xFFF2AEC7),
+                            tint = Color(0xFFEAEAEA),
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Copy Token", color = Color(0xFFF2AEC7), fontWeight = FontWeight.Bold)
+                        Text("Copy Token", color = Color(0xFFEAEAEA), fontWeight = FontWeight.Bold)
                     }
                 } else {
                     TextButton(onClick = { showTokenDialog = false }) {
-                        Text("Close", color = Color(0xFFF2AEC7))
+                        Text("Close", color = Color(0xFFEAEAEA))
                     }
                 }
             },
-            containerColor = Color(0xFF221826)
+            containerColor = Color(0xFF222222)
         )
     }
 
@@ -310,20 +310,20 @@ fun AccountScreen(
                                 modifier = Modifier
                                     .size(50.dp)
                                     .clip(CircleShape)
-                                    .border(1.5.dp, Color(0xFFF2AEC7).copy(alpha = 0.6f), CircleShape)
+                                    .border(1.5.dp, Color(0xFFEAEAEA).copy(alpha = 0.6f), CircleShape)
                             )
                         } else {
                             Box(
                                 modifier = Modifier
                                     .size(50.dp)
                                     .clip(CircleShape)
-                                    .background(Color(0xFFF2AEC7).copy(alpha = 0.2f)),
+                                    .background(Color(0xFFEAEAEA).copy(alpha = 0.2f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.AccountCircle,
                                     contentDescription = null,
-                                    tint = Color(0xFFF2AEC7),
+                                    tint = Color(0xFFEAEAEA),
                                     modifier = Modifier.size(34.dp)
                                 )
                             }
@@ -338,7 +338,7 @@ fun AccountScreen(
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 16.sp
                                 ),
-                                color = Color(0xFFF8C8D8)
+                                color = Color(0xFFE5E5E5)
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
@@ -357,7 +357,7 @@ fun AccountScreen(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
-                                    .background(Color(0xFF2C2230))
+                                    .background(Color(0xFF282828))
                                     .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(50))
                                     .clickable {
                                         accountManager.logout()
@@ -378,7 +378,7 @@ fun AccountScreen(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
-                                    .background(Color(0xFFF2AEC7))
+                                    .background(Color(0xFFEAEAEA))
                                     .clickable { showSignInDialog = true }
                                     .padding(horizontal = 16.dp, vertical = 7.dp)
                             ) {
@@ -388,7 +388,7 @@ fun AccountScreen(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 12.sp
                                     ),
-                                    color = Color(0xFF351225)
+                                    color = Color(0xFF111111)
                                 )
                             }
                         }
@@ -408,7 +408,7 @@ fun AccountScreen(
                         Icon(
                             imageVector = Icons.Default.Add,
                             contentDescription = "Add account",
-                            tint = Color(0xFFF2AEC7),
+                            tint = Color(0xFFEAEAEA),
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(14.dp))
@@ -436,7 +436,7 @@ fun AccountScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xFF1E1522))
+                        .background(Color(0xFF181818))
                         .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
                 ) {
                     Row(
@@ -449,7 +449,7 @@ fun AccountScreen(
                         Icon(
                             imageVector = Icons.Default.Token,
                             contentDescription = null,
-                            tint = Color(0xFFF2AEC7),
+                            tint = Color(0xFFEAEAEA),
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(14.dp))
@@ -484,7 +484,7 @@ fun AccountScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xFF1E1522))
+                        .background(Color(0xFF181818))
                         .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
                 ) {
                     Row(
@@ -498,13 +498,13 @@ fun AccountScreen(
                             modifier = Modifier
                                 .size(36.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFFF2AEC7).copy(alpha = 0.18f)),
+                                .background(Color(0xFFEAEAEA).copy(alpha = 0.18f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Settings,
                                 contentDescription = null,
-                                tint = Color(0xFFF2AEC7),
+                                tint = Color(0xFFEAEAEA),
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -549,7 +549,7 @@ fun AccountScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xFF1E1522))
+                        .background(Color(0xFF181818))
                         .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
                 ) {
                     // Row 1: More content
@@ -581,9 +581,9 @@ fun AccountScreen(
                             onCheckedChange = { accountManager.updateMoreContent(it) },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.White,
-                                checkedTrackColor = Color(0xFFF2AEC7),
-                                uncheckedThumbColor = Color(0xFF8E7D8A),
-                                uncheckedTrackColor = Color(0xFF2C2230)
+                                checkedTrackColor = Color(0xFFEAEAEA),
+                                uncheckedThumbColor = Color(0xFF8A8A8A),
+                                uncheckedTrackColor = Color(0xFF282828)
                             )
                         )
                     }
@@ -619,9 +619,9 @@ fun AccountScreen(
                             onCheckedChange = { accountManager.updateAutoSync(it) },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.White,
-                                checkedTrackColor = Color(0xFFF2AEC7),
-                                uncheckedThumbColor = Color(0xFF8E7D8A),
-                                uncheckedTrackColor = Color(0xFF2C2230)
+                                checkedTrackColor = Color(0xFFEAEAEA),
+                                uncheckedThumbColor = Color(0xFF8A8A8A),
+                                uncheckedTrackColor = Color(0xFF282828)
                             )
                         )
                     }
@@ -642,7 +642,7 @@ fun AccountScreen(
                         Icon(
                             imageVector = if (syncState is com.uta.wave.data.account.AccountSyncState.Success) Icons.Default.CloudDone else Icons.Default.CloudSync,
                             contentDescription = null,
-                            tint = if (profile.isLoggedIn) Color(0xFFF2AEC7) else Color.White.copy(alpha = 0.4f),
+                            tint = if (profile.isLoggedIn) Color(0xFFEAEAEA) else Color.White.copy(alpha = 0.4f),
                             modifier = Modifier.size(22.dp)
                         )
 
@@ -677,14 +677,14 @@ fun AccountScreen(
                         if (isSyncing) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(20.dp),
-                                color = Color(0xFFF2AEC7),
+                                color = Color(0xFFEAEAEA),
                                 strokeWidth = 2.dp
                             )
                         } else {
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
-                                    .background(if (profile.isLoggedIn) Color(0xFF2C2230) else Color.White.copy(alpha = 0.05f))
+                                    .background(if (profile.isLoggedIn) Color(0xFF282828) else Color.White.copy(alpha = 0.05f))
                                     .border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(50))
                                     .padding(horizontal = 12.dp, vertical = 6.dp)
                             ) {
@@ -694,7 +694,7 @@ fun AccountScreen(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 12.sp
                                     ),
-                                    color = if (profile.isLoggedIn) Color(0xFFF8C8D8) else Color.White.copy(alpha = 0.4f)
+                                    color = if (profile.isLoggedIn) Color(0xFFE5E5E5) else Color.White.copy(alpha = 0.4f)
                                 )
                             }
                         }
@@ -714,7 +714,7 @@ fun AccountScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xFF1E1522))
+                        .background(Color(0xFF181818))
                         .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
                 ) {
                     Row(
@@ -727,7 +727,7 @@ fun AccountScreen(
                         Icon(
                             imageVector = Icons.Default.Cloud,
                             contentDescription = null,
-                            tint = if (subConnected || jfConnected) Color(0xFF4ADE80) else Color(0xFFF2AEC7),
+                            tint = if (subConnected || jfConnected) Color(0xFF4ADE80) else Color(0xFFEAEAEA),
                             modifier = Modifier.size(22.dp)
                         )
                         Spacer(modifier = Modifier.width(14.dp))
@@ -774,7 +774,7 @@ fun AccountScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xFF1E1522))
+                        .background(Color(0xFF181818))
                         .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
                 ) {
                     Row(
@@ -790,7 +790,7 @@ fun AccountScreen(
                             tint = if (appSettings.listenBrainzEnabled && appSettings.listenBrainzToken.isNotBlank()) {
                                 Color(0xFF4ADE80)
                             } else {
-                                Color(0xFFF2AEC7)
+                                Color(0xFFEAEAEA)
                             },
                             modifier = Modifier.size(22.dp)
                         )
@@ -839,7 +839,7 @@ fun AccountScreen(
                         Icon(
                             imageVector = Icons.Default.QueueMusic,
                             contentDescription = null,
-                            tint = if (spotifySession != null) Color(0xFF1DB954) else Color(0xFFF2AEC7),
+                            tint = if (spotifySession != null) Color(0xFF1DB954) else Color(0xFFEAEAEA),
                             modifier = Modifier.size(22.dp)
                         )
                         Spacer(modifier = Modifier.width(14.dp))
@@ -881,7 +881,7 @@ fun AccountScreen(
                         Icon(
                             imageVector = Icons.Default.Devices,
                             contentDescription = null,
-                            tint = if (!waveConnectPairedName.isNullOrBlank()) Color(0xFF4ADE80) else Color(0xFFF2AEC7),
+                            tint = if (!waveConnectPairedName.isNullOrBlank()) Color(0xFF4ADE80) else Color(0xFFEAEAEA),
                             modifier = Modifier.size(22.dp)
                         )
                         Spacer(modifier = Modifier.width(14.dp))
@@ -925,7 +925,7 @@ fun AccountScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xFF1E1522))
+                        .background(Color(0xFF181818))
                         .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
                 ) {
                     Row(
@@ -948,7 +948,7 @@ fun AccountScreen(
                         Icon(
                             imageVector = Icons.Default.Backup,
                             contentDescription = null,
-                            tint = Color(0xFFF2AEC7),
+                            tint = Color(0xFFEAEAEA),
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(14.dp))
@@ -1002,7 +1002,7 @@ fun AccountScreen(
                         Icon(
                             imageVector = Icons.Default.Sync,
                             contentDescription = null,
-                            tint = Color(0xFFF2AEC7),
+                            tint = Color(0xFFEAEAEA),
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(14.dp))

@@ -49,5 +49,8 @@ class ThemeAndSettingsPolicyTest {
 
         val uptimeMatches = ThemePolicy.filterSettings(ThemePolicy.DEFAULT_SETTINGS_CATALOG, "latency ping")
         assertEquals("Service Uptime", uptimeMatches.first().sectionKey)
+
+        // Permanent dark monochrome: light mode & Material You color switchers are excluded
+        assertTrue(ThemePolicy.filterSettings(ThemePolicy.DEFAULT_SETTINGS_CATALOG, "material you").isEmpty())
     }
 }

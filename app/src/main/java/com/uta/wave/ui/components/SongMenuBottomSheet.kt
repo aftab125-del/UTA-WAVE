@@ -134,7 +134,7 @@ fun SongMenuBottomSheet(
     if (!showSongDna) {
         ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF140E18),
+        containerColor = Color(0xFF151515),
         scrimColor = Color.Black.copy(alpha = 0.65f),
         dragHandle = null,
         modifier = modifier
@@ -667,7 +667,7 @@ private fun QuickActionPill(
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF221828))
+            .background(Color(0xFF222222))
             .border(1.dp, CardBorder, RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 10.dp),
@@ -716,7 +716,7 @@ private fun ActionMenuItem(
             modifier = Modifier
                 .size(36.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFF1E1524)),
+                .background(Color(0xFF181818)),
             contentAlignment = Alignment.Center
         ) {
             Icon(

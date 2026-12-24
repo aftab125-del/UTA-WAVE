@@ -115,12 +115,36 @@ class CanvasPlaybackSupportTest {
             )
         )
         assertEquals(
-            CanvasDisplayMode.ARTWORK_BOX,
+            CanvasDisplayMode.FULL_BLEED,
             CanvasPlaybackSupport.resolveEffectiveCanvasMode(
                 canvasEnabled = true,
                 rotatingThumbnail = false,
                 liveCanvasStyle = "unknown_value"
             )
+        )
+        assertEquals(
+            CanvasDisplayMode.ARTWORK_BOX,
+            CanvasPlaybackSupport.resolveEffectiveCanvasMode(
+                canvasEnabled = true,
+                rotatingThumbnail = false,
+                liveCanvasStyle = "artwork_box"
+            )
+        )
+        assertEquals(
+            PlayerVisualMode.STATIC,
+            CanvasPlaybackSupport.resolvePlayerVisualMode(CanvasDisplayMode.OFF)
+        )
+        assertEquals(
+            PlayerVisualMode.LIVE_CANVAS,
+            CanvasPlaybackSupport.resolvePlayerVisualMode(CanvasDisplayMode.FULL_BLEED)
+        )
+        assertEquals(
+            CanvasPlaybackSupport.STYLE_FULL_BLEED,
+            CanvasPlaybackSupport.resolveLiveCanvasTargetStyle("OFF")
+        )
+        assertEquals(
+            CanvasPlaybackSupport.STYLE_ARTWORK_BOX,
+            CanvasPlaybackSupport.resolveLiveCanvasTargetStyle("artwork_box")
         )
     }
 }

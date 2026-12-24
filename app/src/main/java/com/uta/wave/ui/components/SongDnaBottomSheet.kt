@@ -70,11 +70,11 @@ import com.uta.wave.ui.theme.TextSecondary
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-private val DnaSheetBg = Color(0xFF140E18)
-private val DnaCardBg = Color(0xFF1D1524)
+private val DnaSheetBg = Color(0xFF151515)
+private val DnaCardBg = Color(0xFF181818)
 private val DnaCardBorder = Color.White.copy(alpha = 0.08f)
-private val DnaAccent = Color(0xFFF3D7EC)
-private val DnaAccentMuted = Color(0xFFF3D7EC).copy(alpha = 0.16f)
+private val DnaAccent = Color(0xFFEAEAEA)
+private val DnaAccentMuted = Color(0xFFEAEAEA).copy(alpha = 0.16f)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -200,7 +200,7 @@ fun SongDnaBottomSheet(
                                 modifier = Modifier
                                     .size(66.dp)
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(Color(0xFF281D31)),
+                                    .background(Color(0xFF262626)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 AsyncImage(
@@ -443,7 +443,7 @@ fun SongDnaBottomSheet(
                                 modifier = Modifier
                                     .size(50.dp)
                                     .clip(CircleShape)
-                                    .background(Color(0xFF281D31)),
+                                    .background(Color(0xFF262626)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 val avatar = dnaState.artistAvatarUrl

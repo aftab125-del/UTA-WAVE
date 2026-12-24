@@ -119,7 +119,7 @@ fun ListenTogetherSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF140F18),
+        containerColor = Color(0xFF151515),
         scrimColor = Color.Black.copy(alpha = 0.7f),
         dragHandle = null,
         modifier = modifier
@@ -361,7 +361,7 @@ private fun LobbyView(
             },
             colors = ButtonDefaults.buttonColors(
                 containerColor = ElectricViolet,
-                contentColor = Color(0xFF140F18)
+                contentColor = Color(0xFF151515)
             ),
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier
@@ -740,7 +740,7 @@ private fun JoinRequestCard(
                         .clip(CircleShape)
                         .background(ElectricViolet)
                 ) {
-                    Icon(imageVector = Icons.Default.Check, contentDescription = "Approve", tint = Color(0xFF140F18), modifier = Modifier.size(18.dp))
+                    Icon(imageVector = Icons.Default.Check, contentDescription = "Approve", tint = Color(0xFF151515), modifier = Modifier.size(18.dp))
                 }
                 IconButton(
                     onClick = onReject,
@@ -801,7 +801,7 @@ private fun SuggestionCard(
                         .clip(CircleShape)
                         .background(ElectricViolet)
                 ) {
-                    Icon(imageVector = Icons.Default.Check, contentDescription = "Approve", tint = Color(0xFF140F18), modifier = Modifier.size(18.dp))
+                    Icon(imageVector = Icons.Default.Check, contentDescription = "Approve", tint = Color(0xFF151515), modifier = Modifier.size(18.dp))
                 }
                 IconButton(
                     onClick = onReject,
@@ -963,7 +963,7 @@ private fun SettingToggleRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color(0xFF140F18),
+                checkedThumbColor = Color(0xFF151515),
                 checkedTrackColor = ElectricViolet,
                 uncheckedThumbColor = TextMuted,
                 uncheckedTrackColor = SurfaceElevated

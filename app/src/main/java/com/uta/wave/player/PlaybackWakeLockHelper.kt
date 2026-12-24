@@ -20,6 +20,7 @@ class PlaybackWakeLockHelper(context: Context) {
     private var transitionWakeLock: PowerManager.WakeLock? = null
     private var continuousWakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    private var lastContinuousAcquireElapsedMs: Long = 0L
 
     init {
         try {
@@ -91,9 +92,12 @@ class PlaybackWakeLockHelper(context: Context) {
     @Synchronized
     fun acquireContinuousPlaybackLock() {
         try {
-            if (continuousWakeLock?.isHeld != true) {
-                // Continuous lock with 1 hour safety timeout renewed during playback
+            val nowElapsed = android.os.SystemClock.elapsedRealtime()
+            val needsRefresh = continuousWakeLock?.isHeld != true ||
+                (nowElapsed - lastContinuousAcquireElapsedMs) >= BackgroundPlaybackPolicy.WAKELOCK_RENEWAL_INTERVAL_MS
+            if (needsRefresh) {
                 continuousWakeLock?.acquire(60 * 60 * 1000L)
+                lastContinuousAcquireElapsedMs = nowElapsed
             }
             acquireWifiLock()
         } catch (e: Exception) {
@@ -107,6 +111,7 @@ class PlaybackWakeLockHelper(context: Context) {
             if (continuousWakeLock?.isHeld == true) {
                 continuousWakeLock?.release()
             }
+            lastContinuousAcquireElapsedMs = 0L
             releaseWifiLock()
         } catch (e: Exception) {
             AppLogger.w("Failed to release continuous WakeLock: ${e.message}")

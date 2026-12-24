@@ -81,7 +81,7 @@ fun SelectionSongsMenu(
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .clip(RoundedCornerShape(22.dp))
             .border(1.dp, ElectricViolet.copy(alpha = 0.45f), RoundedCornerShape(22.dp)),
-        color = Color(0xF21D1524),
+        color = Color(0xF2181818),
         tonalElevation = 8.dp
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
@@ -148,7 +148,7 @@ fun SelectionSongsMenu(
     if (showPlaylistPicker) {
         AlertDialog(
             onDismissRequest = { showPlaylistPicker = false },
-            containerColor = Color(0xFF201824),
+            containerColor = Color(0xFF1C1C1C),
             title = { Text("Add $selectedCount songs to playlist", color = TextPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 if (playlists.isEmpty()) {
@@ -194,7 +194,7 @@ private fun BatchActionChip(
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .background(Color(0xFF2D2337))
+            .background(Color(0xFF282828))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically

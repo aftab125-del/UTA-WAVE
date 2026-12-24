@@ -218,7 +218,7 @@ fun SpotifyImportScreen(
         if (showLinkDialog) {
             AlertDialog(
                 onDismissRequest = { if (!isImporting) showLinkDialog = false },
-                containerColor = Color(0xFF201824),
+                containerColor = Color(0xFF1C1C1C),
                 shape = RoundedCornerShape(24.dp),
                 icon = {
                     Box(

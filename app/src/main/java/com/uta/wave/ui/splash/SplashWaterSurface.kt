@@ -112,8 +112,8 @@ fun SplashWaterSurface(
                     brush = Brush.radialGradient(
                         colors = listOf(
                             Color.White.copy(alpha = 0.16f * ua),
-                            Color(0xFFE2E2F2).copy(alpha = 0.07f * ua),
-                            Color(0xFFA8A8C0).copy(alpha = 0.02f * ua),
+                            Color(0xFFE5E5E5).copy(alpha = 0.07f * ua),
+                            Color(0xFFA8A8A8).copy(alpha = 0.02f * ua),
                             Color.Transparent
                         ),
                         center = center,
@@ -147,7 +147,7 @@ fun SplashWaterSurface(
                 val a2 = (1f - frac2) * (1f - frac2) * 0.52f
                 if (a2 > 0.01f) {
                     drawCircle(
-                        color = Color(0xFFE4E4F4).copy(alpha = a2),
+                        color = Color(0xFFEAEAEA).copy(alpha = a2),
                         radius = r2,
                         center = center,
                         style = Stroke(width = max(1.5f, 4.0f * (1f - frac2)))
@@ -162,7 +162,7 @@ fun SplashWaterSurface(
                 val a3 = (1f - frac3) * (1f - frac3) * 0.36f
                 if (a3 > 0.01f) {
                     drawCircle(
-                        color = Color(0xFFC0C0D8).copy(alpha = a3),
+                        color = Color(0xFFBDBDBD).copy(alpha = a3),
                         radius = r3,
                         center = center,
                         style = Stroke(width = max(1.2f, 3.0f * (1f - frac3)))
@@ -177,7 +177,7 @@ fun SplashWaterSurface(
                 val a4 = (1f - frac4) * (1f - frac4) * 0.22f
                 if (a4 > 0.01f) {
                     drawCircle(
-                        color = Color(0xFF9898B0).copy(alpha = a4),
+                        color = Color(0xFF8A8A8A).copy(alpha = a4),
                         radius = r4,
                         center = center,
                         style = Stroke(width = max(1.0f, 2.2f * (1f - frac4)))

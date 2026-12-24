@@ -55,7 +55,7 @@ fun AppUpdateDialog(
         onDismissRequest = {
             if (!updateInfo.isMandatory) onLater()
         },
-        containerColor = Color(0xFF1E1522),
+        containerColor = Color(0xFF181818),
         shape = RoundedCornerShape(26.dp),
         icon = {
             Box(

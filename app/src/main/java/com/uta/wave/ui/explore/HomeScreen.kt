@@ -87,6 +87,7 @@ import com.uta.wave.data.taste.HomeTasteProfile
 import com.uta.wave.data.taste.LocalTasteEngine
 import com.uta.wave.player.PlaybackManager
 import com.uta.wave.ui.components.SongMenuBottomSheet
+import com.uta.wave.util.BatteryOptimizationHelper
 import com.uta.wave.util.NetworkMonitor
 import com.uta.wave.ui.theme.CardBorder
 import com.uta.wave.ui.theme.ElectricViolet
@@ -163,16 +164,16 @@ fun HomeScreen(
     val moods = listOf("Romance", "Relax", "Feel good", "Energise", "Workout", "Commute", "Party", "Focus", "Sad", "Sleep")
 
     val genres = listOf(
-        Pair("African", Color(0xFFFF5722)),
-        Pair("Pop", Color(0xFFE91E63)),
-        Pair("Hindi", Color(0xFFFF9800)),
-        Pair("2000s", Color(0xFF9C27B0)),
-        Pair("Folk and acoustic", Color(0xFF4CAF50)),
-        Pair("Country and Americana", Color(0xFF795548)),
-        Pair("1990s", Color(0xFF00BCD4)),
-        Pair("1970s", Color(0xFFFFC107)),
-        Pair("Rock", Color(0xFFF44336)),
-        Pair("Hip Hop", Color(0xFF673AB7))
+        Pair("African", Color(0xFF262626)),
+        Pair("Pop", Color(0xFF2A2A2A)),
+        Pair("Hindi", Color(0xFF242424)),
+        Pair("2000s", Color(0xFF2D2D2D)),
+        Pair("Folk and acoustic", Color(0xFF262626)),
+        Pair("Country and Americana", Color(0xFF292929)),
+        Pair("1990s", Color(0xFF252525)),
+        Pair("1970s", Color(0xFF2B2B2B)),
+        Pair("Rock", Color(0xFF272727)),
+        Pair("Hip Hop", Color(0xFF2C2C2C))
     )
 
     LaunchedEffect(
@@ -309,7 +310,7 @@ fun HomeScreen(
                                 fontSize = 11.sp,
                                 letterSpacing = 0.4.sp
                             ),
-                            color = Color(0xFFF2AEC7).copy(alpha = 0.85f)
+                            color = TextSecondary.copy(alpha = 0.85f)
                         )
                     }
                 }
@@ -402,6 +403,56 @@ fun HomeScreen(
             }
         }
 
+        item {
+            val batteryPrefs = remember { context.getSharedPreferences("uta_wave_preferences", android.content.Context.MODE_PRIVATE) }
+            var batteryDismissed by remember { mutableStateOf(batteryPrefs.getBoolean("dismiss_battery_opt_banner", false)) }
+            var isBatteryExempt by remember { mutableStateOf(BatteryOptimizationHelper.isBatteryOptimizationIgnored(context)) }
+            if (!isBatteryExempt && !batteryDismissed) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 6.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xFF181818))
+                        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
+                        .clickable {
+                            BatteryOptimizationHelper.requestIgnoreBatteryOptimization(context)
+                            isBatteryExempt = BatteryOptimizationHelper.isBatteryOptimizationIgnored(context)
+                        }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Bolt,
+                        contentDescription = null,
+                        tint = Color(0xFFEAEAEA),
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Keep playing when screen is off",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.sp),
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Allow unrestricted battery use so music won't stop when locked.",
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                            color = TextSecondary
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            batteryDismissed = true
+                            batteryPrefs.edit().putBoolean("dismiss_battery_opt_banner", true).apply()
+                        }
+                    ) {
+                        Text("Later", color = TextMuted, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+
         if (!isOnline) {
             // -------------------------------------------------------------
             // OFFLINE HUB BANNER & LIBRARY SHORTCUT
@@ -412,7 +463,7 @@ fun HomeScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 12.dp)
                         .clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xFF1E1624))
+                        .background(Color(0xFF181818))
                         .border(1.dp, CardBorder, RoundedCornerShape(20.dp))
                         .padding(18.dp)
                 ) {
@@ -424,7 +475,7 @@ fun HomeScreen(
                             modifier = Modifier
                                 .size(46.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF2E1C36)),
+                                .background(Color(0xFF262626)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -485,7 +536,7 @@ fun HomeScreen(
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFF2C1E34),
+                                    containerColor = Color(0xFF282828),
                                     contentColor = TextPrimary
                                 )
                             ) {
@@ -542,7 +593,7 @@ fun HomeScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 4.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(if (isCurrent) Color(0xFF2B1D32) else Color(0xFF19121E))
+                            .background(if (isCurrent) Color(0xFF262626) else Color(0xFF181818))
                             .border(1.dp, if (isCurrent) ElectricViolet.copy(alpha = 0.5f) else CardBorder, RoundedCornerShape(14.dp))
                             .clickable { onPlayTrack(track, downloadedTracks) }
                             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -614,7 +665,7 @@ fun HomeScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 4.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFF19121E))
+                            .background(Color(0xFF181818))
                             .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
                             .clickable { onNavigateToLibrary() }
                             .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -624,7 +675,7 @@ fun HomeScreen(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF26182B)),
+                                .background(Color(0xFF242424)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -711,7 +762,7 @@ fun HomeScreen(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(20.dp))
-                            .background(if (isMoodActive) ElectricViolet else Color(0xFF241C2B))
+                            .background(if (isMoodActive) ElectricViolet else Color(0xFF222222))
                             .border(
                                 1.dp,
                                 if (isMoodActive) ElectricViolet else CardBorder.copy(alpha = 0.7f),
@@ -791,8 +842,8 @@ fun HomeScreen(
                                             Brush.verticalGradient(
                                                 listOf(
                                                     Color.Transparent,
-                                                    Color(0xB3150F1C),
-                                                    Color(0xF0100A15)
+                                                    Color(0xB3141414),
+                                                    Color(0xF0121212)
                                                 )
                                             )
                                         )
@@ -1242,7 +1293,7 @@ fun HomeScreen(
                         contentPadding = PaddingValues(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // Liked music Card (Hot Pink to Deep Violet)
+                        // Liked music Card (Dark Monochrome Glass)
                         item {
                             Box(
                                 modifier = Modifier
@@ -1252,9 +1303,10 @@ fun HomeScreen(
                                     .clip(RoundedCornerShape(20.dp))
                                     .background(
                                         Brush.linearGradient(
-                                            listOf(Color(0xFFFF2E93), Color(0xFF7928CA))
+                                            listOf(Color(0xFF2A2A2A), Color(0xFF141414))
                                         )
                                     )
+                                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
                                     .clickable {
                                         if (favoritesList.isNotEmpty()) {
                                             onPlayTrack(favoritesList.first(), favoritesList)
@@ -1268,13 +1320,13 @@ fun HomeScreen(
                                     Icon(Icons.Default.Favorite, contentDescription = null, tint = Color.White, modifier = Modifier.size(32.dp))
                                     Column {
                                         Text("Liked music", color = Color.White, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp))
-                                        Text("Auto playlist • ${favoritesList.size.coerceAtLeast(1)} songs", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp))
+                                        Text("Auto playlist • ${favoritesList.size.coerceAtLeast(1)} songs", color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp))
                                     }
                                 }
                             }
                         }
 
-                        // Short Vibes Card (Real duration-filtered tracks)
+                        // Short Vibes Card
                         val shortsMix = (tasteProfile?.shortsMixTracks ?: emptyList()).ifEmpty { activeList.take(12) }
                         item {
                             Box(
@@ -1285,9 +1337,10 @@ fun HomeScreen(
                                     .clip(RoundedCornerShape(20.dp))
                                     .background(
                                         Brush.linearGradient(
-                                            listOf(Color(0xFFFFB703), Color(0xFFFF006E))
+                                            listOf(Color(0xFF242424), Color(0xFF121212))
                                         )
                                     )
+                                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
                                     .clickable {
                                         if (shortsMix.isNotEmpty()) {
                                             onPlayTrack(shortsMix.first(), shortsMix)
@@ -1299,13 +1352,13 @@ fun HomeScreen(
                                     Icon(Icons.Default.MusicNote, contentDescription = null, tint = Color.White, modifier = Modifier.size(32.dp))
                                     Column {
                                         Text("Quick Discoveries", color = Color.White, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp))
-                                        Text("Curated • ${shortsMix.size} songs", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp))
+                                        Text("Curated • ${shortsMix.size} songs", color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp))
                                     }
                                 }
                             }
                         }
 
-                        // My Taste Mix Card (Indigo to Cyan - Local Taste Engine)
+                        // My Taste Mix Card (Local Taste Engine)
                         val dailyMix = (tasteProfile?.dailyMixTracks ?: emptyList()).ifEmpty { activeList }
                         item {
                             Box(
@@ -1316,9 +1369,10 @@ fun HomeScreen(
                                     .clip(RoundedCornerShape(20.dp))
                                     .background(
                                         Brush.linearGradient(
-                                            listOf(Color(0xFF3A0CA3), Color(0xFF4CC9F0))
+                                            listOf(Color(0xFF2C2C2C), Color(0xFF141414))
                                         )
                                     )
+                                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
                                     .clickable {
                                         if (dailyMix.isNotEmpty()) {
                                             onPlayTrack(dailyMix.first(), dailyMix)
@@ -1335,7 +1389,7 @@ fun HomeScreen(
                                         Text("My Taste Mix", color = Color.White, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp))
                                         Text(
                                             text = if (dailyMix.isNotEmpty()) "For you • ${dailyMix.size} tracks" else "Play to build mix",
-                                            color = Color.White.copy(alpha = 0.8f),
+                                            color = Color.White.copy(alpha = 0.72f),
                                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp)
                                         )
                                     }
@@ -1353,9 +1407,10 @@ fun HomeScreen(
                                     .clip(RoundedCornerShape(20.dp))
                                     .background(
                                         Brush.linearGradient(
-                                            listOf(Color(0xFF0F766E), Color(0xFF2DD4BF))
+                                            listOf(Color(0xFF242424), Color(0xFF131313))
                                         )
                                     )
+                                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
                                     .clickable(onClick = onOpenPodcasts)
                                     .padding(14.dp)
                             ) {
@@ -1363,13 +1418,13 @@ fun HomeScreen(
                                     Icon(Icons.Default.Podcasts, contentDescription = null, tint = Color.White, modifier = Modifier.size(30.dp))
                                     Column {
                                         Text("Podcasts & Shows", color = Color.White, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp))
-                                        Text("Browse & resume episodes", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp))
+                                        Text("Browse & resume episodes", color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp))
                                     }
                                 }
                             }
                         }
 
-                        // UTA-wave Favorites Card (Electric Violet to Blue)
+                        // UTA-wave Favorites Card
                         item {
                             Box(
                                 modifier = Modifier
@@ -1379,9 +1434,10 @@ fun HomeScreen(
                                     .clip(RoundedCornerShape(20.dp))
                                     .background(
                                         Brush.linearGradient(
-                                            listOf(ElectricViolet, Color(0xFF4361EE))
+                                            listOf(Color(0xFF2E2E2E), Color(0xFF161616))
                                         )
                                     )
+                                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
                                     .clickable {
                                         if (favoritesList.isNotEmpty()) {
                                             onPlayTrack(favoritesList.first(), favoritesList)
@@ -1393,7 +1449,7 @@ fun HomeScreen(
                                     Icon(Icons.Default.Star, contentDescription = null, tint = Color.White, modifier = Modifier.size(32.dp))
                                     Column {
                                         Text("UTA-wave Favorites", color = Color.White, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp))
-                                        Text("${favoritesList.size} custom tracks", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp))
+                                        Text("${favoritesList.size} custom tracks", color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp))
                                     }
                                 }
                             }

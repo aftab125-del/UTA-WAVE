@@ -77,7 +77,7 @@ fun TempoPitchDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1E1724),
+        containerColor = Color(0xFF181818),
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
@@ -277,7 +277,7 @@ fun TempoPitchDialog(
                 onClick = onDismiss,
                 colors = ButtonDefaults.buttonColors(containerColor = BlushRose)
             ) {
-                Text("Done", color = Color(0xFF140E18), fontWeight = FontWeight.Bold)
+                Text("Done", color = Color(0xFF151515), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {

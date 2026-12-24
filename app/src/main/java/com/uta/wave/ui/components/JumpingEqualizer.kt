@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.dp
 fun JumpingEqualizer(
     isPlaying: Boolean,
     modifier: Modifier = Modifier,
-    color: Color = Color(0xFF8B5CF6)
+    color: Color = Color(0xFFD4D4D4)
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "equalizer")
 

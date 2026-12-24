@@ -1,6 +1,8 @@
 package com.uta.wave.player
 
 import android.media.AudioDeviceInfo
+import androidx.media3.common.Player
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -76,6 +78,79 @@ class PlaybackDevicePolicyTest {
         val loudBuf = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putShort(5000).putShort(5000).apply { flip() }
         processor.inspectPcmFrames(loudBuf, sampleRate = 1000, channelCount = 1)
         assertFalse(processor.isCurrentlySilent())
+    }
+
+    @Test
+    fun backgroundPlaybackPolicy_keepsNotificationOngoingAndLocksHeldDuringScreenOffTransitions() {
+        assertTrue(
+            BackgroundPlaybackPolicy.shouldMaintainOngoingNotification(
+                playWhenReady = false,
+                playbackState = Player.STATE_ENDED,
+                isResolving = true,
+                isBuffering = false
+            )
+        )
+        assertTrue(
+            BackgroundPlaybackPolicy.shouldMaintainOngoingNotification(
+                playWhenReady = true,
+                playbackState = Player.STATE_BUFFERING,
+                isResolving = false,
+                isBuffering = true
+            )
+        )
+        assertFalse(
+            BackgroundPlaybackPolicy.shouldMaintainOngoingNotification(
+                playWhenReady = false,
+                playbackState = Player.STATE_READY,
+                isResolving = false,
+                isBuffering = false
+            )
+        )
+
+        // Locks stay active during rebuffer & track-end resolution while playWhenReady is true
+        assertTrue(
+            BackgroundPlaybackPolicy.shouldHoldWakeAndWifiLocks(
+                isPlaying = false,
+                playWhenReady = true,
+                playbackState = Player.STATE_BUFFERING,
+                isResolving = false
+            )
+        )
+        assertTrue(
+            BackgroundPlaybackPolicy.shouldHoldWakeAndWifiLocks(
+                isPlaying = false,
+                playWhenReady = true,
+                playbackState = Player.STATE_ENDED,
+                isResolving = true
+            )
+        )
+        assertFalse(
+            BackgroundPlaybackPolicy.shouldHoldWakeAndWifiLocks(
+                isPlaying = false,
+                playWhenReady = false,
+                playbackState = Player.STATE_READY,
+                isResolving = false
+            )
+        )
+
+        // Notification update key dedupes repeated progress updates while preserving meaningful changes
+        val k1 = BackgroundPlaybackPolicy.NotificationStateKey(
+            trackId = "t1",
+            isPlaying = true,
+            isResolving = false,
+            isLiked = false,
+            isShuffle = false,
+            repeatMode = RepeatMode.OFF,
+            isPodcast = false,
+            speedLabel = ""
+        )
+        val k2 = k1.copy()
+        val k3 = k1.copy(isLiked = true)
+        assertEquals(k1, k2)
+        assertFalse(k1 == k3)
+
+        assertTrue(BackgroundPlaybackPolicy.canHandleExternalMediaButton(hasCurrentTrack = false, queueNotEmpty = true))
+        assertFalse(BackgroundPlaybackPolicy.canHandleExternalMediaButton(hasCurrentTrack = false, queueNotEmpty = false))
     }
 
     private fun assertEqualsOne(actual: Int) {

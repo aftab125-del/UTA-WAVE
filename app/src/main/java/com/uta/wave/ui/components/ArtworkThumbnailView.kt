@@ -160,7 +160,7 @@ fun ArtworkThumbnailView(
                     }
                 }
                 .clip(artworkShape)
-                .background(Color(0xFF161219))
+                .background(Color(0xFF151515))
                 .drawWithContent {
                     drawContent()
                     if (isRotatingEnabled) {
@@ -207,7 +207,7 @@ fun ArtworkThumbnailView(
                         .size(32.dp)
                         .align(Alignment.Center)
                         .clip(CircleShape)
-                        .background(Color(0xFF0F0B13))
+                        .background(Color(0xFF0D0D0D))
                         .border(1.5.dp, Color.White.copy(alpha = 0.45f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {

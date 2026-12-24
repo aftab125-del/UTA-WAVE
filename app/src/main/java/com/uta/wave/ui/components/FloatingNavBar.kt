@@ -85,7 +85,7 @@ import com.uta.wave.ui.theme.TextPrimary
 // Glassmorphism Gradients & Highlights (Dynamic theme reactive)
 var GlassBackgroundBrush by mutableStateOf(
     Brush.verticalGradient(
-        listOf(Color(0xD922182B), Color(0xBF140D1C))
+        listOf(Color(0xD9181818), Color(0xBF141414))
     )
 )
 
@@ -228,10 +228,10 @@ fun FloatingNavBar(
                             .clip(RoundedCornerShape(25.dp))
                             .background(
                                 if (isDynamicMini) {
-                                    Brush.linearGradient(listOf(Color(0xFF0C0911), Color(0xFF0C0911)))
+                                    Brush.linearGradient(listOf(Color(0xFF0D0D0D), Color(0xFF0D0D0D)))
                                 } else {
                                     Brush.verticalGradient(
-                                        listOf(Color(0xD9281C30), Color(0xBF181120))
+                                        listOf(Color(0xD91A1A1A), Color(0xBF141414))
                                     )
                                 }
                             )
@@ -302,7 +302,7 @@ fun FloatingNavBar(
                                         modifier = Modifier
                                             .size(6.dp)
                                             .clip(CircleShape)
-                                            .background(Color(0xFF1B1522))
+                                            .background(Color(0xFF181818))
                                             .border(0.5.dp, miniAccentColor, CircleShape)
                                     )
                                 }

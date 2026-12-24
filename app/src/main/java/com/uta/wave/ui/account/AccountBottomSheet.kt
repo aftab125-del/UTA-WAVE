@@ -81,7 +81,7 @@ fun AccountBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF1E1422),
+        containerColor = Color(0xFF181818),
         scrimColor = Color.Black.copy(alpha = 0.65f),
         dragHandle = null,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
@@ -127,13 +127,13 @@ fun AccountBottomSheet(
                         modifier = Modifier
                             .size(54.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFFF2AEC7).copy(alpha = 0.25f)),
+                            .background(Color(0xFFEAEAEA).copy(alpha = 0.25f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.AccountCircle,
                             contentDescription = null,
-                            tint = Color(0xFFF2AEC7),
+                            tint = Color(0xFFEAEAEA),
                             modifier = Modifier.size(36.dp)
                         )
                     }
@@ -171,8 +171,8 @@ fun AccountBottomSheet(
                     Button(
                         onClick = { showSignInDialog = true },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFFF2AEC7),
-                            contentColor = Color(0xFF3B1528)
+                            containerColor = Color(0xFFEAEAEA),
+                            contentColor = Color(0xFF111111)
                         ),
                         shape = RoundedCornerShape(18.dp),
                         modifier = Modifier.height(36.dp)
@@ -279,7 +279,7 @@ private fun AccountActionItem(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = Color(0xFFF2AEC7),
+                tint = Color(0xFFEAEAEA),
                 modifier = Modifier.size(20.dp)
             )
         }

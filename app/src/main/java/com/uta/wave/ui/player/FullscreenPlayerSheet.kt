@@ -7,10 +7,12 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,8 +52,10 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MotionPhotosOn
 import androidx.compose.material.icons.filled.Forward30
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
@@ -69,6 +74,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -117,6 +123,7 @@ import com.uta.wave.data.canvas.CanvasArtwork
 import com.uta.wave.data.canvas.CanvasArtworkProvider
 import com.uta.wave.data.canvas.CanvasDisplayMode
 import com.uta.wave.data.canvas.CanvasPlaybackSupport
+import com.uta.wave.data.canvas.PlayerVisualMode
 import com.uta.wave.data.downloads.AudioDownloadManager
 import com.uta.wave.data.downloads.AudioQuality
 import com.uta.wave.data.innertube.LyricLine
@@ -132,7 +139,6 @@ import com.uta.wave.player.RepeatMode as PlayerRepeatMode
 import com.uta.wave.player.WavePlayerState
 import com.uta.wave.player.dsp.AudioTelemetryHelper
 import com.uta.wave.player.dsp.LiveAudioTelemetry
-import com.uta.wave.player.smart.AutomixDebugInfo
 import com.uta.wave.player.smart.VersionAudioAligner
 import com.uta.wave.ui.components.AmbientCanvas
 import com.uta.wave.ui.components.ArtworkThumbnailView
@@ -518,7 +524,7 @@ fun FullscreenPlayerSheet(
                 shape = RoundedCornerShape(topStart = (progress * 28).dp, topEnd = (progress * 28).dp)
                 clip = progress > 0.005f
             }
-            .background(Color(0xFF0F0A12))
+            .background(Color(0xFF0D0D0D))
     ) {
         val hasCanvasVideo = effectiveCanvasMode != CanvasDisplayMode.OFF &&
             canvasArtwork?.preferredAnimationUrl != null
@@ -782,11 +788,12 @@ fun FullscreenPlayerSheet(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .statusBarsPadding()
                     .then(swipeCollapseModifier)
-                    .padding(top = 16.dp, bottom = 24.dp),
+                    .padding(top = 8.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                // Top Bar: Down Chevron, subtle drag handle, Cast icon
+                // Top Bar: Down Chevron, subtle drag handle, Listen Together & Cast icons
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -845,6 +852,21 @@ fun FullscreenPlayerSheet(
                             )
                         }
                     }
+                }
+
+                // Echo-style Frosted Mode Pill Bar: Static | Live Canvas
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    PlayerVisualModePill(
+                        selectedMode = CanvasPlaybackSupport.resolvePlayerVisualMode(effectiveCanvasMode),
+                        onModeSelected = { selectedMode ->
+                            userPrefs.updatePlayerVisualMode(selectedMode)
+                        }
+                    )
                 }
 
                 if (playerState.isCasting) {
@@ -1213,7 +1235,7 @@ fun FullscreenPlayerSheet(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.QueueMusic,
                             contentDescription = "Queue",
-                            tint = if (showQueue) Color(0xFFDEC5DE) else Color.White.copy(alpha = 0.85f),
+                            tint = if (showQueue) Color(0xFFD4D4D4) else Color.White.copy(alpha = 0.85f),
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -1258,7 +1280,7 @@ fun FullscreenPlayerSheet(
                                 Icon(
                                     imageVector = Icons.Default.Timer,
                                     contentDescription = "Sleep Timer",
-                                    tint = if (isSleepTimerActive) Color(0xFFDEC5DE) else Color.White,
+                                    tint = if (isSleepTimerActive) Color(0xFFD4D4D4) else Color.White,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -1269,7 +1291,7 @@ fun FullscreenPlayerSheet(
                         Icon(
                             painter = painterResource(R.drawable.apple_lyrics),
                             contentDescription = "Lyrics",
-                            tint = if (showLyrics) Color(0xFFDEC5DE) else Color.White.copy(alpha = 0.85f),
+                            tint = if (showLyrics) Color(0xFFD4D4D4) else Color.White.copy(alpha = 0.85f),
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -1323,7 +1345,7 @@ fun FullscreenPlayerSheet(
                                 letterSpacing = 2.sp,
                                 fontSize = 11.sp
                             ),
-                            color = Color(0xFFDEC5DE)
+                            color = Color(0xFFD4D4D4)
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
@@ -1528,7 +1550,7 @@ fun FullscreenPlayerSheet(
                             modifier = Modifier
                                 .size(42.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFFF3D7EC))
+                                .background(Color(0xFFEAEAEA))
                                 .clickable {
                                     if (isDownloaded) {
                                         downloadManager.deleteDownload(track.id)
@@ -1544,13 +1566,13 @@ fun FullscreenPlayerSheet(
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(18.dp),
                                     strokeWidth = 2.dp,
-                                    color = Color(0xFF3B1E38)
+                                    color = Color(0xFF111111)
                                 )
                             } else {
                                 Icon(
                                     imageVector = if (isDownloaded) Icons.Default.Check else Icons.Default.FileDownload,
                                     contentDescription = if (isDownloaded) "Downloaded" else "Download",
-                                    tint = Color(0xFF3B1E38),
+                                    tint = Color(0xFF111111),
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -1560,14 +1582,14 @@ fun FullscreenPlayerSheet(
                             modifier = Modifier
                                 .size(42.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFFF3D7EC))
+                                .background(Color(0xFFEAEAEA))
                                 .clickable(onClick = onToggleFavorite),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                                 contentDescription = "Favorite",
-                                tint = if (isFavorite) Color(0xFFE53935) else Color(0xFF3B1E38),
+                                tint = if (isFavorite) Color(0xFFE53935) else Color(0xFF111111),
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -1587,9 +1609,9 @@ fun FullscreenPlayerSheet(
                             onSeekTo(targetMs)
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        activeColor = Color(0xFFF3D7EC),
+                        activeColor = Color(0xFFEAEAEA),
                         inactiveColor = Color.White.copy(alpha = 0.22f),
-                        thumbColor = Color(0xFFF3D7EC),
+                        thumbColor = Color(0xFFEAEAEA),
                         enableHaptics = settings.enableSliderHaptics
                     )
 
@@ -1639,7 +1661,7 @@ fun FullscreenPlayerSheet(
                                 }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
-                            Icon(Icons.Default.Replay10, contentDescription = "-15s", tint = Color(0xFFF3D7EC), modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Replay10, contentDescription = "-15s", tint = Color(0xFFEAEAEA), modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("-15s", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
@@ -1648,15 +1670,15 @@ fun FullscreenPlayerSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFFF3D7EC).copy(alpha = 0.16f))
+                                .background(Color(0xFFEAEAEA).copy(alpha = 0.16f))
                                 .clickable { playbackManager.cyclePodcastPlaybackSpeed() }
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
-                            Icon(Icons.Default.Speed, contentDescription = "Podcast Speed", tint = Color(0xFFF3D7EC), modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Speed, contentDescription = "Podcast Speed", tint = Color(0xFFEAEAEA), modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(
                                 text = PodcastEpisodePolicy.formatSpeedLabel(settings.podcastPlaybackSpeed),
-                                color = Color(0xFFF3D7EC),
+                                color = Color(0xFFEAEAEA),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -1673,7 +1695,7 @@ fun FullscreenPlayerSheet(
                                 }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
-                            Icon(Icons.Default.Forward30, contentDescription = "+30s", tint = Color(0xFFF3D7EC), modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Forward30, contentDescription = "+30s", tint = Color(0xFFEAEAEA), modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("+30s", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
@@ -1690,7 +1712,7 @@ fun FullscreenPlayerSheet(
                                 }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
-                            Icon(Icons.Default.Videocam, contentDescription = "Watch Video", tint = Color(0xFFF3D7EC), modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Videocam, contentDescription = "Watch Video", tint = Color(0xFFEAEAEA), modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Video", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
@@ -1730,14 +1752,14 @@ fun FullscreenPlayerSheet(
                         modifier = Modifier
                             .size(if (settings.showSeekButtons) 50.dp else 56.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFFF3D7EC))
+                            .background(Color(0xFFEAEAEA))
                             .clickable(onClick = onPrevious),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.SkipPrevious,
                             contentDescription = "Previous",
-                            tint = Color(0xFF3B1E38),
+                            tint = Color(0xFF111111),
                             modifier = Modifier.size(if (settings.showSeekButtons) 26.dp else 30.dp)
                         )
                     }
@@ -1750,7 +1772,7 @@ fun FullscreenPlayerSheet(
                                 scaleY = playPauseScale
                             }
                             .clip(defaultPlayPauseShape)
-                            .background(Color(0xFFF3D7EC))
+                            .background(Color(0xFFEAEAEA))
                             .clickable(
                                 interactionSource = playPauseInteractionSource,
                                 indication = null,
@@ -1760,7 +1782,7 @@ fun FullscreenPlayerSheet(
                     ) {
                         if (playerState.isBuffering || playerState.isResolving) {
                             CircularProgressIndicator(
-                                color = Color(0xFF3B1E38),
+                                color = Color(0xFF111111),
                                 modifier = Modifier.size(34.dp),
                                 strokeWidth = 3.dp
                             )
@@ -1768,7 +1790,7 @@ fun FullscreenPlayerSheet(
                             Icon(
                                 imageVector = if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                 contentDescription = if (playerState.isPlaying) "Pause" else "Play",
-                                tint = Color(0xFF3B1E38),
+                                tint = Color(0xFF111111),
                                 modifier = Modifier.size(38.dp)
                             )
                         }
@@ -1778,14 +1800,14 @@ fun FullscreenPlayerSheet(
                         modifier = Modifier
                             .size(if (settings.showSeekButtons) 50.dp else 56.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFFF3D7EC))
+                            .background(Color(0xFFEAEAEA))
                             .clickable(onClick = onNext),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.SkipNext,
                             contentDescription = "Next",
-                            tint = Color(0xFF3B1E38),
+                            tint = Color(0xFF111111),
                             modifier = Modifier.size(if (settings.showSeekButtons) 26.dp else 30.dp)
                         )
                     }
@@ -1812,7 +1834,7 @@ fun FullscreenPlayerSheet(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.QueueMusic,
                             contentDescription = "Queue",
-                            tint = if (showQueue) Color(0xFFF3D7EC) else Color.White.copy(alpha = 0.8f),
+                            tint = if (showQueue) Color(0xFFEAEAEA) else Color.White.copy(alpha = 0.8f),
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -1821,7 +1843,7 @@ fun FullscreenPlayerSheet(
                         Icon(
                             imageVector = Icons.Default.Bedtime,
                             contentDescription = "Sleep Timer",
-                            tint = if (isSleepTimerActive) Color(0xFFF3D7EC) else Color.White.copy(alpha = 0.8f),
+                            tint = if (isSleepTimerActive) Color(0xFFEAEAEA) else Color.White.copy(alpha = 0.8f),
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -1830,7 +1852,7 @@ fun FullscreenPlayerSheet(
                         Icon(
                             imageVector = Icons.Default.Lyrics,
                             contentDescription = "Lyrics",
-                            tint = if (showLyrics) Color(0xFFF3D7EC) else Color.White.copy(alpha = 0.8f),
+                            tint = if (showLyrics) Color(0xFFEAEAEA) else Color.White.copy(alpha = 0.8f),
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -1839,7 +1861,7 @@ fun FullscreenPlayerSheet(
                         Icon(
                             imageVector = Icons.Default.Shuffle,
                             contentDescription = "Shuffle",
-                            tint = if (playerState.isShuffle) Color(0xFFF3D7EC) else Color.White.copy(alpha = 0.45f),
+                            tint = if (playerState.isShuffle) Color(0xFFEAEAEA) else Color.White.copy(alpha = 0.45f),
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -1853,7 +1875,7 @@ fun FullscreenPlayerSheet(
                             contentDescription = "Repeat",
                             tint = when (playerState.repeatMode) {
                                 PlayerRepeatMode.OFF -> Color.White.copy(alpha = 0.45f)
-                                else -> Color(0xFFF3D7EC)
+                                else -> Color(0xFFEAEAEA)
                             },
                             modifier = Modifier.size(24.dp)
                         )
@@ -1863,29 +1885,19 @@ fun FullscreenPlayerSheet(
                         modifier = Modifier
                             .size(38.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFFF3D7EC))
+                            .background(Color(0xFFEAEAEA))
                             .clickable { showMoreOptions = true },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.MoreVert,
                             contentDescription = "More Options",
-                            tint = Color(0xFF3B1E38),
+                            tint = Color(0xFF111111),
                             modifier = Modifier.size(22.dp)
                         )
                     }
                 }
             }
-        }
-        val dbg = playerState.automixDebugInfo
-        if (settings.automixDebugOverlay && !showLyrics && dbg != null) {
-            AutomixDebugOverlayCard(
-                info = dbg,
-                positionMs = playerState.positionMs,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 56.dp, start = 16.dp, end = 16.dp)
-            )
         }
         val alignSt = playerState.alignmentStatus
         if (alignSt != null) {
@@ -1901,7 +1913,8 @@ fun FullscreenPlayerSheet(
                 status = alignSt,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = if (settings.automixDebugOverlay && dbg != null) 118.dp else 56.dp)
+                    .statusBarsPadding()
+                    .padding(top = 104.dp)
             )
         }
     }
@@ -2174,12 +2187,12 @@ private fun SeekButton(
     val bgColor = if (isAppleMusic) {
         Color.White.copy(alpha = 0.12f)
     } else {
-        Color(0xFFF3D7EC).copy(alpha = 0.70f)
+        Color(0xFFEAEAEA).copy(alpha = 0.70f)
     }
     val contentColor = if (isAppleMusic) {
         Color.White.copy(alpha = 0.90f)
     } else {
-        Color(0xFF3B1E38)
+        Color(0xFF111111)
     }
 
     Box(
@@ -2297,53 +2310,80 @@ private fun PlayerSourceAndCodecRow(
 }
 
 @Composable
-private fun AutomixDebugOverlayCard(
-    info: AutomixDebugInfo,
-    positionMs: Long,
+private fun PlayerVisualModePill(
+    selectedMode: PlayerVisualMode,
+    onModeSelected: (PlayerVisualMode) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(
+    Surface(
+        shape = CircleShape,
+        color = Color(0xFF141414).copy(alpha = 0.56f),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
         modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xCC0D0E14))
-            .border(1.dp, Color(0x55A78BFA), RoundedCornerShape(14.dp))
-            .padding(horizontal = 12.dp, vertical = 9.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        val triggerText = info.triggerTimeMs?.let { trig ->
-            val secsLeft = ((trig - positionMs) / 1000.0).coerceAtLeast(0.0)
-            String.format(java.util.Locale.US, "T-%.1fs", secsLeft)
-        } ?: "--"
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
         ) {
-            Text(
-                text = "AUTOMIX · ${info.styleTitle.uppercase()}",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
-                color = Color(0xFFC4B5FD),
-                maxLines = 1
+            PlayerVisualModePillTab(
+                title = "Static",
+                icon = Icons.Default.Photo,
+                isSelected = selectedMode == PlayerVisualMode.STATIC,
+                onClick = { onModeSelected(PlayerVisualMode.STATIC) }
             )
-            Text(
-                text = "${info.status} · $triggerText",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                color = Color(0xFF4ADE80),
-                maxLines = 1
+            PlayerVisualModePillTab(
+                title = "Live Canvas",
+                icon = Icons.Default.MotionPhotosOn,
+                isSelected = selectedMode == PlayerVisualMode.LIVE_CANVAS,
+                onClick = { onModeSelected(PlayerVisualMode.LIVE_CANVAS) }
             )
         }
-        val outBpmStr = info.outBpm?.let { String.format(java.util.Locale.US, "%.1f BPM", it) } ?: "-- BPM"
-        val inBpmStr = info.inBpm?.let { String.format(java.util.Locale.US, "%.1f BPM", it) } ?: "-- BPM"
-        val outKeyStr = info.outKey ?: "--"
-        val inKeyStr = info.inKey ?: "--"
-        val tempoStr = info.tempoRatio?.let { String.format(java.util.Locale.US, " · x%.3f", it) } ?: ""
+    }
+}
+
+@Composable
+private fun PlayerVisualModePillTab(
+    title: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    val pillBg by animateColorAsState(
+        targetValue = if (isSelected) Color.White.copy(alpha = 0.20f) else Color.Transparent,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "visualModePillBg"
+    )
+    val contentTint by animateColorAsState(
+        targetValue = if (isSelected) Color.White else Color.White.copy(alpha = 0.68f),
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "visualModePillTint"
+    )
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(pillBg, CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = contentTint,
+            modifier = Modifier.size(14.dp)
+        )
+        Spacer(modifier = Modifier.width(5.dp))
         Text(
-            text = "OUT $outBpmStr ($outKeyStr) -> IN $inBpmStr ($inKeyStr)$tempoStr",
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-            color = Color.White.copy(alpha = 0.88f),
+            text = title,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                fontSize = 12.sp,
+                letterSpacing = 0.15.sp
+            ),
+            color = contentTint
         )
     }
 }
@@ -2367,12 +2407,12 @@ private fun AlignmentStatusPill(
     val borderTint = when (status.phase) {
         VersionAudioAligner.CutPhase.ALIGNED -> Color(0xFF4ADE80)
         VersionAudioAligner.CutPhase.FAILED -> Color(0xFFF59E0B)
-        else -> Color(0xFFC4B5FD)
+        else -> Color(0xFFEAEAEA)
     }
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xDD111218))
+            .background(Color(0xDD141414))
             .border(1.dp, borderTint.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
             .padding(horizontal = 14.dp, vertical = 6.dp)
     ) {

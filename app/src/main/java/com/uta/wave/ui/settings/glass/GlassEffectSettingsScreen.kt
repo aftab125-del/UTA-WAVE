@@ -406,7 +406,7 @@ fun GlassEffectSettingsScreen(
                         GlassColorItem(
                             title = "Surface Tint Color",
                             subtitle = if (settings.liquidGlassSurfaceTintColorInt == 0) "Theme Adaptive (Dark Obsidian / Clean White)" else "Custom Color Tint",
-                            color = if (settings.liquidGlassSurfaceTintColorInt == 0) Color(0xFF1E1522) else Color(settings.liquidGlassSurfaceTintColorInt),
+                            color = if (settings.liquidGlassSurfaceTintColorInt == 0) Color(0xFF181818) else Color(settings.liquidGlassSurfaceTintColorInt),
                             isAdaptive = settings.liquidGlassSurfaceTintColorInt == 0,
                             accentColor = currentAccent,
                             onClick = { showSurfaceTintDialog = true }
@@ -475,7 +475,7 @@ fun GlassEffectSettingsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
-                            .background(Color(0xFF1F1728))
+                            .background(Color(0xFF1C1C1C))
                             .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
                             .clickable {
                                 userPrefs.resetLiquidGlassToDefaults()
@@ -608,7 +608,7 @@ fun GlassEffectSettingsScreen(
                 if (settings.liquidGlassSurfaceTintColorInt != 0)
                     Color(settings.liquidGlassSurfaceTintColorInt)
                 else
-                    Color(0xFF1E1522)
+                    Color(0xFF181818)
             )
         }
         AlertDialog(
@@ -831,7 +831,7 @@ private fun GlassSettingsCard(content: @Composable () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF1E1522))
+            .background(Color(0xFF181818))
             .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)

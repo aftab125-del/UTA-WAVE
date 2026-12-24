@@ -400,7 +400,7 @@ fun LibraryScreen(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(50))
-                                        .background(if (selected) BlushRose else Color(0xFF211827))
+                                        .background(if (selected) BlushRose else Color(0xFF1C1C1C))
                                         .clickable { categorySortMode = key }
                                         .padding(horizontal = 12.dp, vertical = 6.dp)
                                 ) {
@@ -713,7 +713,7 @@ fun LibraryScreen(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(20.dp))
-                                .background(if (isSelected) Color(0xFF281C2B) else Color(0xFF1B1420))
+                                .background(if (isSelected) Color(0xFF262626) else Color(0xFF181818))
                                 .border(
                                     1.dp,
                                     if (isSelected) CardBorder else Color.Transparent,
@@ -750,7 +750,7 @@ fun LibraryScreen(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(16.dp))
-                            .background(Color(0xFF221926))
+                            .background(Color(0xFF222222))
                             .clickable {
                                 sortCriteria = when (sortCriteria) {
                                     "Date added" -> "Title A-Z"
@@ -775,7 +775,7 @@ fun LibraryScreen(
                         modifier = Modifier
                             .size(36.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF221926))
+                            .background(Color(0xFF222222))
                             .clickable { sortAscending = !sortAscending },
                         contentAlignment = Alignment.Center
                     ) {
@@ -808,7 +808,7 @@ fun LibraryScreen(
                                         .weight(1f)
                                         .height(58.dp)
                                         .clip(RoundedCornerShape(16.dp))
-                                        .background(Color(0xFF1E1624))
+                                        .background(Color(0xFF181818))
                                         .border(1.dp, CardBorder.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
                                         .clickable {
                                             if (card.id == "Podcasts") {
@@ -1012,7 +1012,7 @@ fun LibraryScreen(
                     showAddBottomSheet = false
                     isImportOptionsExpanded = false
                 },
-                containerColor = Color(0xFF1E1724),
+                containerColor = Color(0xFF181818),
                 dragHandle = {
                     Box(
                         modifier = Modifier
@@ -1038,7 +1038,7 @@ fun LibraryScreen(
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(
                                     Brush.horizontalGradient(
-                                        listOf(Color(0xFF381E38), Color(0xFF261833))
+                                        listOf(Color(0xFF111111), Color(0xFF242424))
                                     )
                                 )
                                 .border(1.dp, CardBorder, RoundedCornerShape(16.dp))
@@ -1071,7 +1071,7 @@ fun LibraryScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(Color(0xFF281E2E))
+                                .background(Color(0xFF262626))
                                 .clickable {
                                     showAddBottomSheet = false
                                     showCreateDialog = true
@@ -1094,7 +1094,7 @@ fun LibraryScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(Color(0xFF281E2E))
+                                .background(Color(0xFF262626))
                                 .clickable {
                                     isImportOptionsExpanded = true
                                 }
@@ -1166,7 +1166,7 @@ fun LibraryScreen(
         if (showCreateDialog) {
             AlertDialog(
                 onDismissRequest = { showCreateDialog = false },
-                containerColor = Color(0xFF201824),
+                containerColor = Color(0xFF1C1C1C),
                 shape = RoundedCornerShape(24.dp),
                 title = { Text("Create playlist", color = TextPrimary, fontWeight = FontWeight.Bold) },
                 text = {
@@ -1213,7 +1213,7 @@ fun LibraryScreen(
         if (showYtmDialog) {
             AlertDialog(
                 onDismissRequest = { if (!isImportingYtm) showYtmDialog = false },
-                containerColor = Color(0xFF201824),
+                containerColor = Color(0xFF1C1C1C),
                 shape = RoundedCornerShape(26.dp),
                 icon = {
                     Icon(

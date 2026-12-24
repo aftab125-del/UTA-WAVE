@@ -118,7 +118,7 @@ fun AlbumScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF0F0A12))
+            .background(Color(0xFF0D0D0D))
     ) {
         // Dynamic Ambient Glow from album artwork
         if (albumPage?.artworkUrl != null) {
@@ -136,7 +136,7 @@ fun AlbumScreen(
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(
-                            color = Color(0xFFF3D7EC),
+                            color = Color(0xFFEAEAEA),
                             strokeWidth = 3.dp
                         )
                         Spacer(modifier = Modifier.height(16.dp))
@@ -166,9 +166,9 @@ fun AlbumScreen(
                         Spacer(modifier = Modifier.height(12.dp))
                         Button(
                             onClick = onBack,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF3D7EC))
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEAEAEA))
                         ) {
-                            Text(text = "Go Back", color = Color(0xFF3B1E38))
+                            Text(text = "Go Back", color = Color(0xFF111111))
                         }
                     }
                 }
@@ -222,7 +222,7 @@ fun AlbumScreen(
                                     .size(210.dp)
                                     .shadow(20.dp, RoundedCornerShape(20.dp))
                                     .clip(RoundedCornerShape(20.dp))
-                                    .background(Color(0xFF1E1724))
+                                    .background(Color(0xFF181818))
                             ) {
                                 if (!page.artworkUrl.isNullOrBlank()) {
                                     AsyncImage(
@@ -255,7 +255,7 @@ fun AlbumScreen(
                             Row(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(16.dp))
-                                    .background(Color(0xFF261D2B))
+                                    .background(Color(0xFF242424))
                                     .clickable {
                                         val target = page.artistId ?: page.artist
                                         onOpenArtist(target)
@@ -266,7 +266,7 @@ fun AlbumScreen(
                                 Icon(
                                     imageVector = Icons.Default.Person,
                                     contentDescription = null,
-                                    tint = Color(0xFFF3D7EC),
+                                    tint = Color(0xFFEAEAEA),
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -276,7 +276,7 @@ fun AlbumScreen(
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 14.sp
                                     ),
-                                    color = Color(0xFFF3D7EC)
+                                    color = Color(0xFFEAEAEA)
                                 )
                             }
 
@@ -306,20 +306,20 @@ fun AlbumScreen(
                                             onPlayTrack(page.tracks[0], page.tracks)
                                         }
                                     },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF3D7EC)),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEAEAEA)),
                                     shape = RoundedCornerShape(24.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.PlayArrow,
                                         contentDescription = null,
-                                        tint = Color(0xFF3B1E38),
+                                        tint = Color(0xFF111111),
                                         modifier = Modifier.size(22.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = "Play All",
-                                        color = Color(0xFF3B1E38),
+                                        color = Color(0xFF111111),
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 14.sp
                                     )
@@ -329,7 +329,7 @@ fun AlbumScreen(
                                     modifier = Modifier
                                         .size(44.dp)
                                         .clip(CircleShape)
-                                        .background(Color(0xFF261D2B))
+                                        .background(Color(0xFF242424))
                                         .clickable {
                                             if (page.tracks.isNotEmpty()) {
                                                 val shuffled = page.tracks.shuffled()
@@ -362,7 +362,7 @@ fun AlbumScreen(
                         Spacer(modifier = Modifier.height(16.dp))
                         Surface(
                             shape = RoundedCornerShape(16.dp),
-                            color = Color(0xFF1D1524),
+                            color = Color(0xFF181818),
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -375,7 +375,7 @@ fun AlbumScreen(
                                         fontWeight = FontWeight.Bold,
                                         letterSpacing = 1.sp
                                     ),
-                                    color = Color(0xFFF3D7EC)
+                                    color = Color(0xFFEAEAEA)
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
@@ -391,7 +391,7 @@ fun AlbumScreen(
                                     Text(
                                         text = if (notesExpanded) "Show less" else "Read more",
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = Color(0xFFF3D7EC),
+                                        color = Color(0xFFEAEAEA),
                                         modifier = Modifier.clickable { notesExpanded = !notesExpanded }
                                     )
                                 }
@@ -453,7 +453,7 @@ private fun AlbumTrackRow(
             Icon(
                 imageVector = Icons.Default.Equalizer,
                 contentDescription = "Playing",
-                tint = Color(0xFFF3D7EC),
+                tint = Color(0xFFEAEAEA),
                 modifier = Modifier
                     .size(20.dp)
                     .width(28.dp)
@@ -462,7 +462,7 @@ private fun AlbumTrackRow(
             Text(
                 text = "$index",
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                color = if (isCurrent) Color(0xFFF3D7EC) else TextMuted,
+                color = if (isCurrent) Color(0xFFEAEAEA) else TextMuted,
                 modifier = Modifier.width(28.dp)
             )
         }
@@ -476,7 +476,7 @@ private fun AlbumTrackRow(
                     fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
                     fontSize = 15.sp
                 ),
-                color = if (isCurrent) Color(0xFFF3D7EC) else TextPrimary,
+                color = if (isCurrent) Color(0xFFEAEAEA) else TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

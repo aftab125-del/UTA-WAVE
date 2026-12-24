@@ -78,7 +78,7 @@ fun CsvColumnMappingDialog(
             modifier = Modifier
                 .fillMaxWidth(0.94f)
                 .clip(RoundedCornerShape(22.dp))
-                .background(Color(0xFF1A1320))
+                .background(Color(0xFF181818))
                 .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(22.dp))
                 .padding(20.dp)
                 .verticalScroll(rememberScrollState()),
@@ -111,7 +111,7 @@ fun CsvColumnMappingDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF120C18))
+                        .background(Color(0xFF121212))
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -130,11 +130,11 @@ fun CsvColumnMappingDialog(
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 row.forEachIndexed { cIdx, cell ->
                                     val cellBg = when {
-                                        rIdx == 0 && hasHeader -> Color(0xFF2D2144)
-                                        cIdx == titleCol -> Color(0xFF42275A)
+                                        rIdx == 0 && hasHeader -> Color(0xFF282828)
+                                        cIdx == titleCol -> Color(0xFF242424)
                                         cIdx == artistCol -> Color(0xFF214045)
                                         cIdx == urlCol && urlCol >= 0 -> Color(0xFF3E3320)
-                                        else -> Color(0xFF1D1726)
+                                        else -> Color(0xFF181818)
                                     }
                                     Box(
                                         modifier = Modifier
@@ -293,7 +293,7 @@ private fun ChipChoice(
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .background(if (selected) ElectricViolet else Color(0xFF281F30))
+            .background(if (selected) ElectricViolet else Color(0xFF262626))
             .clickable(enabled = enabled) { onClick() }
             .padding(horizontal = 12.dp, vertical = 6.dp)
     ) {

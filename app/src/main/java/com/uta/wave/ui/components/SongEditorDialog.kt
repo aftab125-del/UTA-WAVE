@@ -165,8 +165,8 @@ fun SongEditorDialog(
     }
 
     val fieldColors = TextFieldDefaults.colors(
-        focusedContainerColor = Color(0xFF140E18),
-        unfocusedContainerColor = Color(0xFF140E18),
+        focusedContainerColor = Color(0xFF151515),
+        unfocusedContainerColor = Color(0xFF151515),
         focusedTextColor = TextPrimary,
         unfocusedTextColor = TextPrimary,
         focusedIndicatorColor = BlushRose,
@@ -180,7 +180,7 @@ fun SongEditorDialog(
                 onDismiss()
             }
         },
-        containerColor = Color(0xFF1E1724),
+        containerColor = Color(0xFF181818),
         title = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -259,7 +259,7 @@ fun SongEditorDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFF140E18))
+                            .background(Color(0xFF151515))
                             .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -461,7 +461,7 @@ fun SongEditorDialog(
                             modifier = Modifier
                                 .size(68.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFF140E18))
+                                .background(Color(0xFF151515))
                                 .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(12.dp))
                                 .clickable {
                                     coverPicker.launch(
@@ -592,7 +592,7 @@ fun SongEditorDialog(
             ) {
                 Text(
                     text = if (isSaving) "Saving..." else "Save",
-                    color = Color(0xFF140E18),
+                    color = Color(0xFF151515),
                     fontWeight = FontWeight.Bold
                 )
             }

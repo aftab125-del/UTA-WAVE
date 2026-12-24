@@ -150,11 +150,11 @@ fun AppIconSettingsScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color(0xFF140C16)
+                    containerColor = Color(0xFF141414)
                 )
             )
         },
-        containerColor = Color(0xFF100912),
+        containerColor = Color(0xFF0D0D0D),
         modifier = modifier.fillMaxSize()
     ) { paddingValues ->
         Column(
@@ -174,7 +174,7 @@ fun AppIconSettingsScreen(
                     .clip(RoundedCornerShape(24.dp))
                     .background(
                         Brush.verticalGradient(
-                            listOf(Color(0xFF26192A), Color(0xFF160E18))
+                            listOf(Color(0xFF242424), Color(0xFF151515))
                         )
                     )
                     .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(24.dp))
@@ -188,7 +188,7 @@ fun AppIconSettingsScreen(
                     Icon(
                         imageVector = Icons.Default.PhoneAndroid,
                         contentDescription = null,
-                        tint = Color(0xFFF2AEC7),
+                        tint = Color(0xFFEAEAEA),
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
@@ -198,7 +198,7 @@ fun AppIconSettingsScreen(
                             letterSpacing = 1.2.sp,
                             fontSize = 11.sp
                         ),
-                        color = Color(0xFFF2AEC7)
+                        color = Color(0xFFEAEAEA)
                     )
                 }
 
@@ -208,7 +208,7 @@ fun AppIconSettingsScreen(
                 Box(
                     modifier = Modifier
                         .size(86.dp)
-                        .shadow(12.dp, RoundedCornerShape(20.dp), spotColor = Color(0xFFF2AEC7).copy(alpha = 0.4f)),
+                        .shadow(12.dp, RoundedCornerShape(20.dp), spotColor = Color(0xFFEAEAEA).copy(alpha = 0.4f)),
                     contentAlignment = Alignment.Center
                 ) {
                     if (previewBitmap != null) {
@@ -221,13 +221,13 @@ fun AppIconSettingsScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(Color(0xFF351A2E)),
+                                .background(Color(0xFF2A2A2A)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Default.CropOriginal,
                                 contentDescription = null,
-                                tint = Color(0xFFF2AEC7),
+                                tint = Color(0xFFEAEAEA),
                                 modifier = Modifier.size(36.dp)
                             )
                         }
@@ -259,7 +259,7 @@ fun AppIconSettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xFF1E1522))
+                        .background(Color(0xFF181818))
                         .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
                         .padding(18.dp)
                 ) {
@@ -281,8 +281,8 @@ fun AppIconSettingsScreen(
                         Button(
                             onClick = { photoPickerLauncher.launch("image/*") },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFFF2AEC7),
-                                contentColor = Color(0xFF3B1528)
+                                containerColor = Color(0xFFEAEAEA),
+                                contentColor = Color(0xFF111111)
                             ),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f)
@@ -308,7 +308,7 @@ fun AppIconSettingsScreen(
                                     prefs.updateCustomAppIcon(null, appLabel, selectedShape)
                                 },
                                 colors = ButtonDefaults.outlinedButtonColors(
-                                    contentColor = Color(0xFFF43F5E)
+                                    contentColor = Color(0xFFEAEAEA)
                                 ),
                                 shape = RoundedCornerShape(14.dp)
                             ) {
@@ -340,10 +340,10 @@ fun AppIconSettingsScreen(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
-                        focusedBorderColor = Color(0xFFF2AEC7),
+                        focusedBorderColor = Color(0xFFEAEAEA),
                         unfocusedBorderColor = Color.White.copy(alpha = 0.15f),
-                        focusedContainerColor = Color(0xFF1E1522),
-                        unfocusedContainerColor = Color(0xFF1E1522)
+                        focusedContainerColor = Color(0xFF181818),
+                        unfocusedContainerColor = Color(0xFF181818)
                     ),
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -373,10 +373,10 @@ fun AppIconSettingsScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(if (isSelected) Color(0xFF2E1C2C) else Color(0xFF1E1522))
+                                .background(if (isSelected) Color(0xFF282828) else Color(0xFF181818))
                                 .border(
                                     width = if (isSelected) 1.5.dp else 1.dp,
-                                    color = if (isSelected) Color(0xFFF2AEC7) else Color.White.copy(alpha = 0.08f),
+                                    color = if (isSelected) Color(0xFFEAEAEA) else Color.White.copy(alpha = 0.08f),
                                     shape = RoundedCornerShape(16.dp)
                                 )
                                 .clickable { selectedShape = shapeKey }
@@ -391,7 +391,7 @@ fun AppIconSettingsScreen(
                                         else -> Icons.Default.CropOriginal
                                     },
                                     contentDescription = shapeLabel,
-                                    tint = if (isSelected) Color(0xFFF2AEC7) else Color.White.copy(alpha = 0.6f),
+                                    tint = if (isSelected) Color(0xFFEAEAEA) else Color.White.copy(alpha = 0.6f),
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
@@ -401,7 +401,7 @@ fun AppIconSettingsScreen(
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                         fontSize = 12.sp
                                     ),
-                                    color = if (isSelected) Color(0xFFF2AEC7) else Color.White.copy(alpha = 0.8f)
+                                    color = if (isSelected) Color(0xFFEAEAEA) else Color.White.copy(alpha = 0.8f)
                                 )
                             }
                         }
@@ -420,7 +420,7 @@ fun AppIconSettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xFF1E1522))
+                        .background(Color(0xFF181818))
                         .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
                 ) {
                     AppIconHelper.PRESETS.forEachIndexed { idx, preset ->
@@ -477,7 +477,7 @@ fun AppIconSettingsScreen(
                                 Icon(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = null,
-                                    tint = Color(0xFFF2AEC7),
+                                    tint = Color(0xFFEAEAEA),
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -506,7 +506,7 @@ fun AppIconSettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xFF1E1522))
+                        .background(Color(0xFF181818))
                         .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(20.dp))
                         .padding(horizontal = 18.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -533,9 +533,9 @@ fun AppIconSettingsScreen(
                         onCheckedChange = { prefs.updateUseCustomIconInApp(it) },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.White,
-                            checkedTrackColor = Color(0xFFF2AEC7),
-                            uncheckedThumbColor = Color(0xFF8E7D8A),
-                            uncheckedTrackColor = Color(0xFF2C2230)
+                            checkedTrackColor = Color(0xFFEAEAEA),
+                            uncheckedThumbColor = Color(0xFF8A8A8A),
+                            uncheckedTrackColor = Color(0xFF282828)
                         )
                     )
                 }
@@ -555,7 +555,7 @@ fun AppIconSettingsScreen(
                             Toast.LENGTH_LONG
                         ).show()
                     },
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFF2AEC7).copy(alpha = 0.6f)),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFEAEAEA).copy(alpha = 0.6f)),
                     shape = RoundedCornerShape(20.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -563,7 +563,7 @@ fun AppIconSettingsScreen(
                 ) {
                     Text(
                         text = "Apply System Launcher Icon",
-                        color = Color(0xFFF2AEC7),
+                        color = Color(0xFFEAEAEA),
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp
                     )
@@ -601,8 +601,8 @@ fun AppIconSettingsScreen(
                     }
                 },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFFF2AEC7),
-                    contentColor = Color(0xFF351225)
+                    containerColor = Color(0xFFEAEAEA),
+                    contentColor = Color(0xFF111111)
                 ),
                 shape = RoundedCornerShape(20.dp),
                 modifier = Modifier
@@ -636,7 +636,7 @@ private fun SectionTitle(title: String) {
             letterSpacing = 1.3.sp,
             fontSize = 11.5.sp
         ),
-        color = Color(0xFFC0AAB8),
+        color = Color(0xFFB8B8B8),
         modifier = Modifier.padding(horizontal = 4.dp)
     )
 }

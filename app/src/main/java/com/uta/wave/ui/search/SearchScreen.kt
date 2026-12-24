@@ -788,7 +788,7 @@ private fun TopArtistHeroCard(
             modifier = Modifier
                 .size(68.dp)
                 .clip(CircleShape)
-                .background(Color(0xFF1E1724))
+                .background(Color(0xFF181818))
         ) {
             if (!artist.artworkUrl.isNullOrBlank()) {
                 AsyncImage(
@@ -863,7 +863,7 @@ private fun SearchArtistAvatarCard(
                 .size(86.dp)
                 .clip(CircleShape)
                 .shadow(6.dp, CircleShape)
-                .background(Color(0xFF1E1724))
+                .background(Color(0xFF181818))
         ) {
             if (!artist.artworkUrl.isNullOrBlank()) {
                 AsyncImage(
@@ -909,7 +909,7 @@ private fun SearchAlbumCardItem(
                 .size(128.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .shadow(6.dp, RoundedCornerShape(12.dp))
-                .background(Color(0xFF1E1724))
+                .background(Color(0xFF181818))
         ) {
             if (!album.artworkUrl.isNullOrBlank()) {
                 AsyncImage(
@@ -956,7 +956,7 @@ private fun SearchPlaylistCardItem(
                 .size(128.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .shadow(6.dp, RoundedCornerShape(12.dp))
-                .background(Color(0xFF1E1724))
+                .background(Color(0xFF181818))
         ) {
             if (!playlist.artworkUrl.isNullOrBlank()) {
                 AsyncImage(
@@ -1004,7 +1004,7 @@ private fun ArtistCardRow(
             modifier = Modifier
                 .size(54.dp)
                 .clip(CircleShape)
-                .background(Color(0xFF1E1724))
+                .background(Color(0xFF181818))
         ) {
             if (!artist.artworkUrl.isNullOrBlank()) {
                 AsyncImage(
@@ -1061,7 +1061,7 @@ private fun AlbumCardRow(
             modifier = Modifier
                 .size(54.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF1E1724))
+                .background(Color(0xFF181818))
         ) {
             if (!album.artworkUrl.isNullOrBlank()) {
                 AsyncImage(
@@ -1118,7 +1118,7 @@ private fun PlaylistCardRow(
             modifier = Modifier
                 .size(54.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF1E1724))
+                .background(Color(0xFF181818))
         ) {
             if (!playlist.artworkUrl.isNullOrBlank()) {
                 AsyncImage(

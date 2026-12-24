@@ -129,11 +129,11 @@ fun ListeningSummaryScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color(0xFF140C16)
+                    containerColor = Color(0xFF141414)
                 )
             )
         },
-        containerColor = Color(0xFF100912),
+        containerColor = Color(0xFF0D0D0D),
         modifier = modifier.fillMaxSize()
     ) { paddingValues ->
         Column(
@@ -151,10 +151,10 @@ fun ListeningSummaryScreen(
                     .clip(RoundedCornerShape(22.dp))
                     .background(
                         Brush.horizontalGradient(
-                            listOf(Color(0xFF4C1D95), Color(0xFF9D174D))
+                            listOf(Color(0xFF242424), Color(0xFF141414))
                         )
                     )
-                    .border(1.dp, Color(0xFFF3D7EC).copy(alpha = 0.45f), RoundedCornerShape(22.dp))
+                    .border(1.dp, Color(0xFFEAEAEA).copy(alpha = 0.45f), RoundedCornerShape(22.dp))
                     .clickable(onClick = onOpenWrapped)
                     .padding(horizontal = 18.dp, vertical = 16.dp)
             ) {
@@ -171,7 +171,7 @@ fun ListeningSummaryScreen(
                                 letterSpacing = 1.sp,
                                 fontSize = 10.sp
                             ),
-                            color = Color(0xFFF3D7EC)
+                            color = Color(0xFFEAEAEA)
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
@@ -192,13 +192,13 @@ fun ListeningSummaryScreen(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFFF3D7EC)),
+                            .background(Color(0xFFEAEAEA)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.AutoAwesome,
                             contentDescription = "Open UTA Wrapped",
-                            tint = Color(0xFF3B1E38),
+                            tint = Color(0xFF111111),
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -214,7 +214,7 @@ fun ListeningSummaryScreen(
                     .clip(RoundedCornerShape(22.dp))
                     .background(
                         Brush.horizontalGradient(
-                            listOf(Color(0xFF2E1736), Color(0xFF1F1125))
+                            listOf(Color(0xFF282828), Color(0xFF1C1C1C))
                         )
                     )
                     .border(
@@ -301,7 +301,7 @@ fun ListeningSummaryScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xFF1E1524))
+                    .background(Color(0xFF181818))
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -351,7 +351,7 @@ fun ListeningSummaryScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(22.dp))
-                    .background(Color(0xFF1E1522))
+                    .background(Color(0xFF181818))
                     .border(
                         width = 1.dp,
                         color = Color.White.copy(alpha = 0.06f),
@@ -372,7 +372,7 @@ fun ListeningSummaryScreen(
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium
                                 ),
-                                color = Color(0xFF9E92A2)
+                                color = Color(0xFF9A9A9A)
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
@@ -396,7 +396,7 @@ fun ListeningSummaryScreen(
                             Icon(
                                 imageVector = Icons.Default.CalendarMonth,
                                 contentDescription = "Calendar",
-                                tint = Color(0xFFF2AEC7),
+                                tint = Color(0xFFEAEAEA),
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -424,7 +424,7 @@ fun ListeningSummaryScreen(
                                         Icon(
                                             imageVector = Icons.Default.Star,
                                             contentDescription = "Peak Day",
-                                            tint = Color(0xFFF2AEC7),
+                                            tint = Color(0xFFEAEAEA),
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
@@ -437,7 +437,7 @@ fun ListeningSummaryScreen(
                                         .width(26.dp)
                                         .height(130.dp)
                                         .clip(RoundedCornerShape(13.dp))
-                                        .background(Color(0xFF281E2B)),
+                                        .background(Color(0xFF262626)),
                                     contentAlignment = Alignment.BottomCenter
                                 ) {
                                     val barRatio = (day.minutesListened.toFloat() / maxMinutes).coerceIn(0f, 1f)
@@ -450,7 +450,7 @@ fun ListeningSummaryScreen(
                                                 .height(barHeight)
                                                 .clip(RoundedCornerShape(13.dp))
                                                 .background(
-                                                    if (day.isPeakDay) Color(0xFFF2AEC7) else Color(0xFF5A3C5C)
+                                                    if (day.isPeakDay) Color(0xFFEAEAEA) else Color(0xFF4A4A4A)
                                                 )
                                         )
                                     }
@@ -464,7 +464,7 @@ fun ListeningSummaryScreen(
                                         fontSize = 13.sp,
                                         fontWeight = if (day.isPeakDay) FontWeight.ExtraBold else FontWeight.Medium
                                     ),
-                                    color = if (day.isPeakDay) Color(0xFFF2AEC7) else Color(0xFF9E92A2)
+                                    color = if (day.isPeakDay) Color(0xFFEAEAEA) else Color(0xFF9A9A9A)
                                 )
                             }
                         }
@@ -481,7 +481,7 @@ fun ListeningSummaryScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(22.dp))
-                        .background(Color(0xFF1E1524))
+                        .background(Color(0xFF181818))
                         .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(22.dp))
                         .padding(16.dp)
                 ) {
@@ -581,7 +581,7 @@ fun ListeningSummaryScreen(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(18.dp))
-                        .background(Color(0xFF1E1522))
+                        .background(Color(0xFF181818))
                         .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(18.dp))
                         .padding(14.dp)
                 ) {
@@ -628,7 +628,7 @@ fun ListeningSummaryScreen(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(18.dp))
-                        .background(Color(0xFF1E1522))
+                        .background(Color(0xFF181818))
                         .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(18.dp))
                         .padding(14.dp)
                 ) {
@@ -637,7 +637,7 @@ fun ListeningSummaryScreen(
                             Icon(
                                 imageVector = Icons.Default.Album,
                                 contentDescription = null,
-                                tint = Color(0xFFF2AEC7),
+                                tint = Color(0xFFEAEAEA),
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -648,7 +648,7 @@ fun ListeningSummaryScreen(
                                     fontSize = 10.sp,
                                     letterSpacing = 1.sp
                                 ),
-                                color = Color(0xFFF2AEC7)
+                                color = Color(0xFFEAEAEA)
                             )
                         }
                         Spacer(modifier = Modifier.height(8.dp))
@@ -679,7 +679,7 @@ fun ListeningSummaryScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(22.dp))
-                        .background(Color(0xFF1E1522))
+                        .background(Color(0xFF181818))
                         .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(22.dp))
                         .padding(18.dp)
                 ) {
@@ -691,7 +691,7 @@ fun ListeningSummaryScreen(
                                 letterSpacing = 1.2.sp,
                                 fontSize = 11.sp
                             ),
-                            color = Color(0xFFF2AEC7)
+                            color = Color(0xFFEAEAEA)
                         )
 
                         Spacer(modifier = Modifier.height(12.dp))
@@ -710,7 +710,7 @@ fun ListeningSummaryScreen(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.sp
                                     ),
-                                    color = if (idx == 0) Color(0xFFF2AEC7) else Color.White.copy(alpha = 0.5f),
+                                    color = if (idx == 0) Color(0xFFEAEAEA) else Color.White.copy(alpha = 0.5f),
                                     modifier = Modifier.width(28.dp)
                                 )
 
@@ -748,7 +748,7 @@ fun ListeningSummaryScreen(
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 12.sp
                                     ),
-                                    color = Color(0xFFF2AEC7)
+                                    color = Color(0xFFEAEAEA)
                                 )
                             }
                         }
@@ -763,7 +763,7 @@ fun ListeningSummaryScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(22.dp))
-                    .background(Color(0xFF1E1522))
+                    .background(Color(0xFF181818))
                     .border(
                         width = 1.dp,
                         color = Color.White.copy(alpha = 0.06f),
@@ -799,9 +799,9 @@ fun ListeningSummaryScreen(
                             onCheckedChange = { isBreakdownEnabled = it },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.White,
-                                checkedTrackColor = Color(0xFFF2AEC7),
-                                uncheckedThumbColor = Color(0xFF8E7D8A),
-                                uncheckedTrackColor = Color(0xFF2C2230)
+                                checkedTrackColor = Color(0xFFEAEAEA),
+                                uncheckedThumbColor = Color(0xFF8A8A8A),
+                                uncheckedTrackColor = Color(0xFF282828)
                             )
                         )
                     }
@@ -828,7 +828,7 @@ fun ListeningSummaryScreen(
                                     letterSpacing = 1.2.sp,
                                     fontSize = 11.sp
                                 ),
-                                color = Color(0xFFF2AEC7)
+                                color = Color(0xFFEAEAEA)
                             )
 
                             Spacer(modifier = Modifier.height(10.dp))
@@ -849,7 +849,7 @@ fun ListeningSummaryScreen(
                                         Text(
                                             text = "$plays plays",
                                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                            color = Color(0xFFF2AEC7)
+                                            color = Color(0xFFEAEAEA)
                                         )
                                     }
                                     Spacer(modifier = Modifier.height(4.dp))
@@ -859,7 +859,7 @@ fun ListeningSummaryScreen(
                                             .fillMaxWidth()
                                             .height(6.dp)
                                             .clip(RoundedCornerShape(3.dp)),
-                                        color = Color(0xFFF2AEC7),
+                                        color = Color(0xFFEAEAEA),
                                         trackColor = Color.White.copy(alpha = 0.08f)
                                     )
                                 }
@@ -874,7 +874,7 @@ fun ListeningSummaryScreen(
                                     letterSpacing = 1.2.sp,
                                     fontSize = 11.sp
                                 ),
-                                color = Color(0xFFF2AEC7)
+                                color = Color(0xFFEAEAEA)
                             )
 
                             Spacer(modifier = Modifier.height(10.dp))

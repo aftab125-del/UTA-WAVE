@@ -145,6 +145,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun startForegroundService(service: Intent?): ComponentName? {
+        return try {
+            super.startForegroundService(service)
+        } catch (e: Exception) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                e is android.app.ForegroundServiceStartNotAllowedException
+            ) {
+                AppLogger.w("Suppressed ForegroundServiceStartNotAllowedException in MainActivity")
+                null
+            } else {
+                throw e
+            }
+        }
+    }
+
     override fun onStart() {
         super.onStart()
         try {

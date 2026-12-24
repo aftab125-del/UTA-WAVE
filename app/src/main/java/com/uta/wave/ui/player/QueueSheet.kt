@@ -244,7 +244,7 @@ fun QueueSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF140E18),
+        containerColor = Color(0xFF151515),
         scrimColor = Color.Black.copy(alpha = 0.7f),
         dragHandle = null,
         modifier = modifier
@@ -272,7 +272,7 @@ fun QueueSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFF221727))
+                            .background(Color(0xFF222222))
                             .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -388,7 +388,7 @@ fun QueueSheet(
                             .weight(1f)
                             .height(40.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(if (playerState.isShuffle) BlushRose.copy(alpha = 0.22f) else Color(0xFF221727))
+                            .background(if (playerState.isShuffle) BlushRose.copy(alpha = 0.22f) else Color(0xFF222222))
                             .border(
                                 1.dp,
                                 if (playerState.isShuffle) BlushRose else CardBorder,
@@ -418,7 +418,7 @@ fun QueueSheet(
                             .weight(1f)
                             .height(40.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(if (playerState.repeatMode != RepeatMode.OFF) BlushRose.copy(alpha = 0.22f) else Color(0xFF221727))
+                            .background(if (playerState.repeatMode != RepeatMode.OFF) BlushRose.copy(alpha = 0.22f) else Color(0xFF222222))
                             .border(
                                 1.dp,
                                 if (playerState.repeatMode != RepeatMode.OFF) BlushRose else CardBorder,
@@ -456,7 +456,7 @@ fun QueueSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF221727))
+                            .background(Color(0xFF222222))
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -553,7 +553,7 @@ fun QueueSheet(
                                 modifier = Modifier
                                     .size(34.dp)
                                     .clip(CircleShape)
-                                    .background(Color(0xFF221727))
+                                    .background(Color(0xFF222222))
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Checklist,
@@ -828,7 +828,7 @@ fun DragDropQueueRow(
                 }
             }
             .clip(RoundedCornerShape(12.dp))
-            .background(if (isCurrent) Color(0xFF2B1D32) else Color(0xFF201626))
+            .background(if (isCurrent) Color(0xFF262626) else Color(0xFF1C1C1C))
             .border(
                 width = 1.dp,
                 color = if (isCurrent) ElectricViolet.copy(alpha = 0.6f) else if (isDragging) BlushRose.copy(alpha = 0.8f) else CardBorder,
@@ -952,7 +952,7 @@ fun AutomixSection(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF1E1624))
+            .background(Color(0xFF181818))
             .border(1.dp, CardBorder, RoundedCornerShape(16.dp))
             .padding(14.dp)
     ) {

@@ -226,7 +226,7 @@ fun LyricsSheet(
         try {
             Color(android.graphics.Color.parseColor(settings.accentColorHex))
         } catch (e: Exception) {
-            Color(0xFFF2AEC7)
+            Color(0xFFEAEAEA)
         }
     }
 
@@ -269,7 +269,7 @@ fun LyricsSheet(
                         modifier = Modifier
                             .size(38.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF221A26))
+                            .background(Color(0xFF222222))
                             .clickable(onClick = onTogglePlayPause),
                         contentAlignment = Alignment.Center
                     ) {

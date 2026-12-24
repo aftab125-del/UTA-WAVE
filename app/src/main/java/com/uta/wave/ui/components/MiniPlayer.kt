@@ -125,12 +125,12 @@ fun rememberMiniPlayerPalette(thumbnailUrl: String?): List<Color> {
                         palette.darkMutedSwatch?.rgb?.let { Color(it) }
                     )
                     withContext(Dispatchers.Main) {
-                        colors = if (extracted.isNotEmpty()) extracted else listOf(Color(0xFF6B21A8), Color(0xFFF2AEC7))
+                        colors = if (extracted.isNotEmpty()) extracted else listOf(Color(0xFF262626), Color(0xFFEAEAEA))
                     }
                 }
             } catch (_: Exception) {
                 withContext(Dispatchers.Main) {
-                    colors = listOf(Color(0xFF6B21A8), Color(0xFFF2AEC7))
+                    colors = listOf(Color(0xFF262626), Color(0xFFEAEAEA))
                 }
             }
         }
@@ -199,7 +199,7 @@ fun MiniPlayerBackgroundLayer(
                 val colors = if (paletteColors.isNotEmpty()) {
                     paletteColors
                 } else {
-                    listOf(Color(0xFF8B5CF6), Color(0xFFF2AEC7), Color(0xFF38BDF8))
+                    listOf(Color(0xFF3A3A3A), Color(0xFF222222), Color(0xFF525252))
                 }
 
                 Box(
@@ -234,7 +234,7 @@ fun MiniPlayerBackgroundLayer(
                                 radius = width * 1.0f
                             )
 
-                            drawRect(Color(0xFF0A070E))
+                            drawRect(Color(0xFF0D0D0D))
                             drawRect(b1)
                             drawRect(b2)
                             drawRect(Color.Black.copy(alpha = 0.25f))
@@ -391,11 +391,11 @@ fun MiniPlayer(
                 .background(
                     when {
                         isPureBlack -> Brush.linearGradient(listOf(Color.Black, Color.Black))
-                        isDynamicBackground -> Brush.linearGradient(listOf(Color(0xFF0C0911), Color(0xFF0C0911)))
+                        isDynamicBackground -> Brush.linearGradient(listOf(Color(0xFF0D0D0D), Color(0xFF0D0D0D)))
                         else -> Brush.verticalGradient(
                             colors = listOf(
-                                Color(0xD9281C30),
-                                Color(0xBF181120)
+                                Color(0xD91A1A1A),
+                                Color(0xBF141414)
                             )
                         )
                     }
@@ -490,7 +490,7 @@ fun MiniPlayer(
                             modifier = Modifier
                                 .size(8.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF1B1522))
+                                .background(Color(0xFF181818))
                                 .border(1.dp, contentAccentColor, CircleShape)
                         )
                     }

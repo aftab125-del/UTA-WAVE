@@ -268,7 +268,7 @@ class AppUpdateManager private constructor(private val context: Context) {
             .setContentIntent(contentPendingIntent)
             .addAction(0, "Later", dismissPendingIntent)
             .addAction(0, "Download now", downloadPendingIntent)
-            .setColor(0xFFF2AEC7.toInt()) // BlushRose accent
+            .setColor(0xFFEAEAEA.toInt()) // Monochrome accent
             .build()
 
         nm.notify(NOTIFICATION_ID, notification)

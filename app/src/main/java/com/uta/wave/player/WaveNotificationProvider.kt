@@ -24,7 +24,8 @@ class WaveNotificationProvider(
     context: Context,
     notificationIdProvider: DefaultMediaNotificationProvider.NotificationIdProvider,
     channelId: String,
-    channelNameResourceId: Int
+    channelNameResourceId: Int,
+    private val transitionStateProvider: () -> Pair<Boolean, Boolean> = { false to false }
 ) : MediaNotification.Provider {
 
     private val defaultProvider = DefaultMediaNotificationProvider(
@@ -53,9 +54,13 @@ class WaveNotificationProvider(
         )
 
         val player = mediaSession.player
-        val shouldBeOngoing = player.playWhenReady &&
-                player.playbackState != Player.STATE_IDLE &&
-                player.playbackState != Player.STATE_ENDED
+        val (isResolving, isBuffering) = transitionStateProvider()
+        val shouldBeOngoing = BackgroundPlaybackPolicy.shouldMaintainOngoingNotification(
+            playWhenReady = player.playWhenReady,
+            playbackState = player.playbackState,
+            isResolving = isResolving,
+            isBuffering = isBuffering
+        )
 
         val notification = mediaNotification.notification
         notification.visibility = Notification.VISIBILITY_PUBLIC

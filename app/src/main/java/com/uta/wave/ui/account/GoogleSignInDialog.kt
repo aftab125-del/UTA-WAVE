@@ -73,7 +73,7 @@ fun GoogleSignInDialog(
                             Icon(
                                 imageVector = Icons.Default.Lock,
                                 contentDescription = null,
-                                tint = Color(0xFFF2AEC7),
+                                tint = Color(0xFFEAEAEA),
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
@@ -97,11 +97,11 @@ fun GoogleSignInDialog(
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color(0xFF1E1422)
+                        containerColor = Color(0xFF181818)
                     )
                 )
             },
-            containerColor = Color(0xFF140E18)
+            containerColor = Color(0xFF151515)
         ) { paddingValues ->
             Box(
                 modifier = Modifier

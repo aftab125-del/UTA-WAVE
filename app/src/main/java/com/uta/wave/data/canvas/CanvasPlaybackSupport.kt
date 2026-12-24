@@ -9,6 +9,11 @@ enum class CanvasDisplayMode {
     FULL_BLEED
 }
 
+enum class PlayerVisualMode {
+    STATIC,
+    LIVE_CANVAS
+}
+
 object CanvasPlaybackSupport {
     const val MIME_HLS = "application/x-mpegURL"
     const val MIME_MP4 = "video/mp4"
@@ -21,8 +26,23 @@ object CanvasPlaybackSupport {
     fun normalizeLiveCanvasStyle(raw: String): String {
         return when (raw.trim().uppercase(Locale.ROOT)) {
             STYLE_OFF -> STYLE_OFF
-            STYLE_FULL_BLEED -> STYLE_FULL_BLEED
-            else -> STYLE_ARTWORK_BOX
+            STYLE_ARTWORK_BOX -> STYLE_ARTWORK_BOX
+            else -> STYLE_FULL_BLEED
+        }
+    }
+
+    fun resolvePlayerVisualMode(effectiveMode: CanvasDisplayMode): PlayerVisualMode {
+        return if (effectiveMode == CanvasDisplayMode.OFF) {
+            PlayerVisualMode.STATIC
+        } else {
+            PlayerVisualMode.LIVE_CANVAS
+        }
+    }
+
+    fun resolveLiveCanvasTargetStyle(preferredStyle: String?): String {
+        return when (preferredStyle?.trim()?.uppercase(Locale.ROOT)) {
+            STYLE_ARTWORK_BOX -> STYLE_ARTWORK_BOX
+            else -> STYLE_FULL_BLEED
         }
     }
 
@@ -34,8 +54,8 @@ object CanvasPlaybackSupport {
         if (!canvasEnabled || rotatingThumbnail) return CanvasDisplayMode.OFF
         return when (normalizeLiveCanvasStyle(liveCanvasStyle)) {
             STYLE_OFF -> CanvasDisplayMode.OFF
-            STYLE_FULL_BLEED -> CanvasDisplayMode.FULL_BLEED
-            else -> CanvasDisplayMode.ARTWORK_BOX
+            STYLE_ARTWORK_BOX -> CanvasDisplayMode.ARTWORK_BOX
+            else -> CanvasDisplayMode.FULL_BLEED
         }
     }
 

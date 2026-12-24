@@ -123,7 +123,7 @@ fun TrimRingtoneBottomSheet(
             }
         },
         sheetState = sheetState,
-        containerColor = Color(0xFF221A24),
+        containerColor = Color(0xFF222222),
         scrimColor = Color.Black.copy(alpha = 0.65f),
         dragHandle = null,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
@@ -279,9 +279,9 @@ fun TrimRingtoneBottomSheet(
                 },
                 valueRange = 0f..maxDuration,
                 colors = SliderDefaults.colors(
-                    thumbColor = Color(0xFFF2AEC7),
-                    activeTrackColor = Color(0xFFF2AEC7),
-                    inactiveTrackColor = Color(0xFF4A3845)
+                    thumbColor = Color(0xFFEAEAEA),
+                    activeTrackColor = Color(0xFFEAEAEA),
+                    inactiveTrackColor = Color(0xFF4A4A4A)
                 ),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -380,15 +380,15 @@ fun TrimRingtoneBottomSheet(
                     },
                     enabled = !isProcessing,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFF2AEC7),
-                        contentColor = Color(0xFF3B1528)
+                        containerColor = Color(0xFFEAEAEA),
+                        contentColor = Color(0xFF111111)
                     ),
                     shape = RoundedCornerShape(24.dp),
                     modifier = Modifier.height(44.dp)
                 ) {
                     if (isProcessing) {
                         CircularProgressIndicator(
-                            color = Color(0xFF3B1528),
+                            color = Color(0xFF111111),
                             strokeWidth = 2.dp,
                             modifier = Modifier.size(20.dp)
                         )

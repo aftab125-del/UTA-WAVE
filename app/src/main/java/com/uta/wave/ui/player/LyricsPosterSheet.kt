@@ -119,7 +119,7 @@ fun LyricsPosterSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF140E1A),
+        containerColor = Color(0xFF151515),
         dragHandle = null
     ) {
         Column(
@@ -171,7 +171,7 @@ fun LyricsPosterSheet(
                                 .matchParentSize()
                                 .background(
                                     Brush.verticalGradient(
-                                        listOf(Color(0x66090610), Color(0xCC090610))
+                                        listOf(Color(0x660D0D0D), Color(0xCC0D0D0D))
                                     )
                                 )
                         )
@@ -271,7 +271,7 @@ fun LyricsPosterSheet(
                     .fillMaxWidth()
                     .heightIn(max = 150.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF1C1524)),
+                    .background(Color(0xFF181818)),
                 contentPadding = PaddingValues(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -413,21 +413,21 @@ fun LyricsPosterSheet(
             ) {
                 if (isExporting) {
                     CircularProgressIndicator(
-                        color = Color(0xFF140E1A),
+                        color = Color(0xFF151515),
                         strokeWidth = 2.dp,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Rendering PNG...", color = Color(0xFF140E1A), fontWeight = FontWeight.Bold)
+                    Text("Rendering PNG...", color = Color(0xFF151515), fontWeight = FontWeight.Bold)
                 } else {
                     Icon(
                         imageVector = Icons.Default.Share,
                         contentDescription = null,
-                        tint = Color(0xFF140E1A),
+                        tint = Color(0xFF151515),
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Share Lyric Poster", color = Color(0xFF140E1A), fontWeight = FontWeight.Bold)
+                    Text("Share Lyric Poster", color = Color(0xFF151515), fontWeight = FontWeight.Bold)
                 }
             }
         }

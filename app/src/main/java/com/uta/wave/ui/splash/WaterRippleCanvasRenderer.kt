@@ -21,18 +21,18 @@ fun WaterRippleCanvasRenderer(
 ) {
     Canvas(modifier = modifier.fillMaxSize()) {
         for (ring in rings) {
-            // 1. Subtle Outer Amber/Gold Prism Dispersion (Refracted warm light on outer edge)
+            // 1. Subtle Outer Silver Highlight Dispersion
             drawCircle(
-                color = Color(0xFFFF9E44).copy(alpha = (ring.alpha * 0.12f).coerceIn(0f, 1f)),
+                color = Color(0xFFE5E5E5).copy(alpha = (ring.alpha * 0.12f).coerceIn(0f, 1f)),
                 radius = ring.radius + ring.chromaticShift,
                 center = centerOffset,
                 style = Stroke(width = ring.strokeWidth * 1.25f)
             )
 
-            // 2. Subtle Inner Cyan/Blue Prism Dispersion (Refracted cool light on inner edge)
+            // 2. Subtle Inner Ash Dispersion
             val innerCyanRadius = (ring.radius - ring.chromaticShift).coerceAtLeast(0f)
             drawCircle(
-                color = Color(0xFF4EE2EC).copy(alpha = (ring.alpha * 0.15f).coerceIn(0f, 1f)),
+                color = Color(0xFFBDBDBD).copy(alpha = (ring.alpha * 0.15f).coerceIn(0f, 1f)),
                 radius = innerCyanRadius,
                 center = centerOffset,
                 style = Stroke(width = ring.strokeWidth * 1.20f)
@@ -41,7 +41,7 @@ fun WaterRippleCanvasRenderer(
             // 3. Fluid Wave Trough / Meniscus Ambient Shadow (Creates tactile 3D liquid depth)
             val troughRadius = (ring.radius - ring.strokeWidth * 0.65f).coerceAtLeast(0f)
             drawCircle(
-                color = Color(0xFF04060A).copy(alpha = (ring.alpha * 0.45f).coerceIn(0f, 1f)),
+                color = Color(0xFF0A0A0A).copy(alpha = (ring.alpha * 0.45f).coerceIn(0f, 1f)),
                 radius = troughRadius,
                 center = centerOffset,
                 style = Stroke(width = ring.strokeWidth * 0.9f)
@@ -51,7 +51,7 @@ fun WaterRippleCanvasRenderer(
             val crestGradient = Brush.radialGradient(
                 colors = listOf(
                     Color.White.copy(alpha = (ring.alpha * 0.75f).coerceIn(0f, 1f)),
-                    Color(0xFFE2F3FF).copy(alpha = (ring.alpha * 0.35f).coerceIn(0f, 1f)),
+                    Color(0xFFEAEAEA).copy(alpha = (ring.alpha * 0.35f).coerceIn(0f, 1f)),
                     Color.Transparent
                 ),
                 center = centerOffset,

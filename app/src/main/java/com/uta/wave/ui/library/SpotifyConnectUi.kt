@@ -360,7 +360,7 @@ fun SpotifyConnectedLibraryScreen(
     if (showManualSpDcDialog) {
         AlertDialog(
             onDismissRequest = { showManualSpDcDialog = false },
-            containerColor = Color(0xFF201824),
+            containerColor = Color(0xFF1C1C1C),
             title = { Text("Paste Spotify sp_dc Cookie", color = TextPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -731,7 +731,7 @@ fun ListenBrainzConfigDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF201824),
+        containerColor = Color(0xFF1C1C1C),
         shape = RoundedCornerShape(22.dp),
         title = {
             Text("ListenBrainz Scrobbling", color = TextPrimary, fontWeight = FontWeight.Bold)

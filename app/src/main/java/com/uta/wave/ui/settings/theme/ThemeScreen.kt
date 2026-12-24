@@ -81,23 +81,8 @@ import androidx.compose.ui.unit.sp
 import com.uta.wave.data.preferences.UserPreferences
 import com.uta.wave.ui.theme.ThemePolicy
 
-private val PresetPaletteColors = listOf(
-    Pair("#F2AEC7", "Blush Pink"),
-    Pair("#A855F7", "Violet"),
-    Pair("#38BDF8", "Sky Blue"),
-    Pair("#10B981", "Emerald"),
-    Pair("#F59E0B", "Amber"),
-    Pair("#F43F5E", "Crimson"),
-    Pair("#EAB308", "Gold")
-)
-
 /**
- * 1:1 Pixel-accurate replica of EchoMusic's Theme & Colors screen.
- * Features:
- * - 4 Animated theme mode cards (Follow System, Light, Dark, AMOLED Pure Black)
- * - Pure Black MiniPlayer toggle for battery savings on OLED
- * - Dynamic Palette toggle with reactive seed coloring
- * - Interactive HSV Rainbow Color Picker with 0°..360° Hue slider & live preview box
+ * Minimal display & density configuration screen locked to permanent Dark Monochrome.
  * - Instant 1-tap preset palette chips
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -112,20 +97,12 @@ fun ThemeScreen(
 
     BackHandler { onBack() }
 
-    val currentAccentColor = remember(settings.accentColorHex) {
-        try {
-            Color(AndroidColor.parseColor(settings.accentColorHex))
-        } catch (e: Exception) {
-            Color(0xFFF2AEC7)
-        }
-    }
-
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
                     Text(
-                        text = "Theme & Colors",
+                        text = "Display & Monochrome",
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleLarge
                     )
@@ -151,385 +128,56 @@ fun ThemeScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.12f),
-                            MaterialTheme.colorScheme.background
-                        )
-                    )
-                )
+                .background(MaterialTheme.colorScheme.background)
                 .padding(innerPadding),
             contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            // -----------------------------------------------------------------
-            // 1. THEME MODE (4 Animated interactive cards)
-            // -----------------------------------------------------------------
-            item {
-                Text(
-                    text = "Theme Mode",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(bottom = 12.dp, start = 4.dp)
-                )
-
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        ThemeModeCard(
-                            modifier = Modifier.weight(1f),
-                            title = "Follow System",
-                            icon = Icons.Default.BrightnessAuto,
-                            isSelected = settings.darkMode == "AUTO" && !settings.pureBlack,
-                            onClick = {
-                                userPrefs.updateDarkMode("AUTO")
-                                userPrefs.updatePureBlack(false)
-                            }
-                        )
-                        ThemeModeCard(
-                            modifier = Modifier.weight(1f),
-                            title = "Light",
-                            icon = Icons.Default.LightMode,
-                            isSelected = settings.darkMode == "OFF",
-                            onClick = {
-                                userPrefs.updateDarkMode("OFF")
-                                userPrefs.updatePureBlack(false)
-                            }
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        ThemeModeCard(
-                            modifier = Modifier.weight(1f),
-                            title = "Dark",
-                            icon = Icons.Default.DarkMode,
-                            isSelected = settings.darkMode == "ON" && !settings.pureBlack,
-                            onClick = {
-                                userPrefs.updateDarkMode("ON")
-                                userPrefs.updatePureBlack(false)
-                            }
-                        )
-                        ThemeModeCard(
-                            modifier = Modifier.weight(1f),
-                            title = "AMOLED",
-                            icon = Icons.Default.Contrast,
-                            isSelected = settings.pureBlack,
-                            onClick = {
-                                userPrefs.updateDarkMode("ON")
-                                userPrefs.updatePureBlack(true)
-                            }
-                        )
-                    }
-                }
-            }
-
-            item {
-                HorizontalDivider(
-                    modifier = Modifier.padding(vertical = 4.dp, horizontal = 12.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
-                )
-            }
-
-            // -----------------------------------------------------------------
-            // 3. COLOR PALETTE & HSV PICKER
-            // -----------------------------------------------------------------
-            item {
-                Text(
-                    text = "Color Palette",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(bottom = 12.dp, start = 4.dp)
-                )
-
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(28.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                    ),
-                    elevation = CardDefaults.cardElevation(0.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(18.dp)
-                    ) {
-                        // Dynamic Palette Toggle Row
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable {
-                                    val next = !settings.isDynamicPalette
-                                    userPrefs.updateDynamicPalette(next)
-                                    if (next) {
-                                        userPrefs.updateAccentColor("#F2AEC7")
-                                    }
-                                }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(MaterialTheme.colorScheme.primaryContainer),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Palette,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                                Column {
-                                    Text(
-                                        text = "Dynamic Palette",
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 15.sp
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = "Android 12+ Wallpaper Material You or custom accent",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            Switch(
-                                checked = settings.isDynamicPalette,
-                                onCheckedChange = { checked ->
-                                    userPrefs.updateDynamicPalette(checked)
-                                    if (checked) {
-                                        userPrefs.updateAccentColor("#F2AEC7")
-                                    }
-                                },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = MaterialTheme.colorScheme.primary,
-                                    checkedTrackColor = MaterialTheme.colorScheme.primaryContainer
-                                )
-                            )
-                        }
-
-                        // HSV Color Picker & Presets (unfolded when Dynamic Palette is disabled)
-                        AnimatedVisibility(visible = !settings.isDynamicPalette) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(18.dp)
-                            ) {
-                                HorizontalDivider(
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
-                                )
-
-                                HsvColorPicker(
-                                    initialColor = currentAccentColor,
-                                    onColorCommit = { selectedColor ->
-                                        val hex = String.format("#%06X", (0xFFFFFF and selectedColor.toArgb()))
-                                        userPrefs.updateAccentColor(hex)
-                                    }
-                                )
-
-                                // Preset Palette Chips
-                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Text(
-                                        text = "Quick Presets",
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontWeight = FontWeight.Medium
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        PresetPaletteColors.forEach { (hex, name) ->
-                                            val color = try {
-                                                Color(AndroidColor.parseColor(hex))
-                                            } catch (e: Exception) {
-                                                Color.Magenta
-                                            }
-                                            val isSelected = settings.accentColorHex.equals(hex, ignoreCase = true)
-
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(40.dp)
-                                                    .clip(CircleShape)
-                                                    .background(color)
-                                                    .border(
-                                                        width = if (isSelected) 3.dp else 1.dp,
-                                                        color = if (isSelected) MaterialTheme.colorScheme.onSurface else Color.White.copy(alpha = 0.2f),
-                                                        shape = CircleShape
-                                                    )
-                                                    .clickable {
-                                                        userPrefs.updateAccentColor(hex)
-                                                    },
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                if (isSelected) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Check,
-                                                        contentDescription = name,
-                                                        tint = Color.White,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // -----------------------------------------------------------------
-            // 4. MONOCHROME & LIVE-MESH BACKGROUND
-            // -----------------------------------------------------------------
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(28.dp),
+                    shape = RoundedCornerShape(24.dp),
                     colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
                     ),
                     elevation = CardDefaults.cardElevation(0.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                 ) {
-                    Column(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                            .padding(18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Row(
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable { userPrefs.updateMonochrome(!settings.isMonochrome) }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(MaterialTheme.colorScheme.primaryContainer),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.InvertColors,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                                Column {
-                                    Text(
-                                        text = "Monochrome Mode",
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 15.sp
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "Pure grayscale contrast across Dark, Light & AMOLED",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            Switch(
-                                checked = settings.isMonochrome,
-                                onCheckedChange = { userPrefs.updateMonochrome(it) },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = MaterialTheme.colorScheme.primary,
-                                    checkedTrackColor = MaterialTheme.colorScheme.primaryContainer
-                                )
+                            Icon(
+                                imageVector = Icons.Default.Contrast,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
                             )
                         }
-
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable { userPrefs.updateUseLiveMeshBackground(!settings.useLiveMeshBackground) }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(MaterialTheme.colorScheme.primaryContainer),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.AutoAwesome,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                                Column {
-                                    Text(
-                                        text = "Live-Mesh Background",
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 15.sp
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "Subtle ambient mesh behind tabs & glass backdrops",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            Switch(
-                                checked = settings.useLiveMeshBackground,
-                                onCheckedChange = { userPrefs.updateUseLiveMeshBackground(it) },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = MaterialTheme.colorScheme.primary,
-                                    checkedTrackColor = MaterialTheme.colorScheme.primaryContainer
-                                )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Dark Monochrome (Permanent)",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 15.sp
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Locked across the entire app for a dark, distraction-free monochrome experience.",
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -537,7 +185,7 @@ fun ThemeScreen(
             }
 
             // -----------------------------------------------------------------
-            // 5. DISPLAY SCALING (DPI SCALER)
+            // DISPLAY SCALING (DPI SCALER)
             // -----------------------------------------------------------------
             item {
                 Text(
@@ -641,84 +289,6 @@ fun ThemeScreen(
                     }
                 }
             }
-        }
-    }
-}
-
-/**
- * Animated theme selection card matching EchoMusic.
- * Uses spring animations for smooth scale and border transitions.
- */
-@Composable
-fun ThemeModeCard(
-    modifier: Modifier = Modifier,
-    title: String,
-    icon: ImageVector,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    val scale by animateFloatAsState(
-        targetValue = if (isSelected) 1.02f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "scale"
-    )
-    val borderWidth by animateDpAsState(
-        targetValue = if (isSelected) 2.dp else 1.dp,
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
-        label = "borderWidth"
-    )
-
-    val borderColor = if (isSelected) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-    }
-
-    val backgroundBrush = if (isSelected) {
-        Brush.linearGradient(
-            colors = listOf(
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-            )
-        )
-    } else {
-        Brush.linearGradient(
-            colors = listOf(
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
-            )
-        )
-    }
-
-    Box(
-        modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(RoundedCornerShape(24.dp))
-            .background(backgroundBrush)
-            .border(borderWidth, borderColor, RoundedCornerShape(24.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 22.dp, horizontal = 12.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(32.dp)
-            )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-            )
         }
     }
 }

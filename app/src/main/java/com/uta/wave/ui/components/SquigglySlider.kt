@@ -40,9 +40,9 @@ fun SquigglySlider(
     isPlaying: Boolean,
     onSeek: (Float) -> Unit,
     modifier: Modifier = Modifier,
-    activeColor: Color = Color(0xFFF3D7EC),
+    activeColor: Color = Color(0xFFEAEAEA),
     inactiveColor: Color = Color.White.copy(alpha = 0.22f),
-    thumbColor: Color = Color(0xFFF3D7EC)
+    thumbColor: Color = Color(0xFFEAEAEA)
 ) {
     var isDragging by remember { mutableStateOf(false) }
     var dragProgress by remember { mutableFloatStateOf(0f) }

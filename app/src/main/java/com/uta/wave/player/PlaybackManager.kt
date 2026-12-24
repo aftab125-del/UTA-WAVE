@@ -14,6 +14,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
+import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -23,13 +24,18 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.cronet.CronetDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
@@ -86,6 +92,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import org.chromium.net.CronetEngine
 import java.util.concurrent.Executors
@@ -144,8 +151,9 @@ class PlaybackManager private constructor(private val context: Context) {
 
     private val okHttpStreamClient: OkHttpClient = StreamNetworkConfig.applyToOkHttp(
         OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
+            .connectionPool(ConnectionPool(15, 10, TimeUnit.MINUTES))
+            .connectTimeout(BackgroundPlaybackPolicy.HTTP_CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .readTimeout(BackgroundPlaybackPolicy.HTTP_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
     ).build()
 
@@ -185,10 +193,19 @@ class PlaybackManager private constructor(private val context: Context) {
         factory.createDataSource()
     }
 
-    private val baseDataSourceFactory = DefaultDataSource.Factory(context, dynamicHttpDataSourceFactory)
+    private val playerCache: SimpleCache? by lazy {
+        runCatching {
+            val cacheDir = File(context.cacheDir, "player_media_cache")
+            SimpleCache(
+                cacheDir,
+                LeastRecentlyUsedCacheEvictor(256L * 1024L * 1024L),
+                StandaloneDatabaseProvider(context)
+            )
+        }.getOrNull()
+    }
 
-    private val dataSourceFactory = ResolvingDataSource.Factory(
-        baseDataSourceFactory,
+    private val resolvingHttpDataSourceFactory = ResolvingDataSource.Factory(
+        dynamicHttpDataSourceFactory,
         object : ResolvingDataSource.Resolver {
             override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
                 val url = dataSpec.uri.toString()
@@ -203,6 +220,20 @@ class PlaybackManager private constructor(private val context: Context) {
             }
         }
     )
+
+    private val cachedHttpDataSourceFactory: DataSource.Factory by lazy {
+        val cache = playerCache
+        if (cache != null) {
+            CacheDataSource.Factory()
+                .setCache(cache)
+                .setUpstreamDataSourceFactory(resolvingHttpDataSourceFactory)
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        } else {
+            resolvingHttpDataSourceFactory
+        }
+    }
+
+    private val dataSourceFactory = DefaultDataSource.Factory(context, cachedHttpDataSourceFactory)
 
     val usbAudioDriver = UsbAudioDriver()
     val usbDacManager = UsbDacManager(context, usbAudioDriver)
@@ -337,8 +368,18 @@ class PlaybackManager private constructor(private val context: Context) {
                 return routingSink
             }
         }
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                BackgroundPlaybackPolicy.BUFFER_MIN_MS,
+                BackgroundPlaybackPolicy.BUFFER_MAX_MS,
+                BackgroundPlaybackPolicy.BUFFER_FOR_PLAYBACK_MS,
+                BackgroundPlaybackPolicy.BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
+            )
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
         val exoPlayer = ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory))
+            .setLoadControl(loadControl)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -396,12 +437,14 @@ class PlaybackManager private constructor(private val context: Context) {
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var audioFocusRequest: AudioFocusRequest? = null
     private var hasAudioFocus = false
+    @Volatile
+    private var wasPlayingBeforeTransientFocusLoss = false
     private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         when (focusChange) {
-            AudioManager.AUDIOFOCUS_LOSS,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+            AudioManager.AUDIOFOCUS_LOSS -> {
                 hasAudioFocus = false
-                if (_state.value.isPlaying) {
+                wasPlayingBeforeTransientFocusLoss = false
+                if (_state.value.isPlaying || primaryPlayerInstance.isPlaying) {
                     player.pause()
                     if (isCrossfading) {
                         standbyPlayerInstance.pause()
@@ -409,9 +452,44 @@ class PlaybackManager private constructor(private val context: Context) {
                     _state.update { it.copy(isPlaying = false) }
                     stopProgressTracker()
                 }
+                syncPlaybackLocks()
+                abandonAppAudioFocus()
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                hasAudioFocus = false
+                wasPlayingBeforeTransientFocusLoss = _state.value.isPlaying || primaryPlayerInstance.isPlaying
+                if (wasPlayingBeforeTransientFocusLoss) {
+                    player.pause()
+                    if (isCrossfading) {
+                        standbyPlayerInstance.pause()
+                    }
+                    _state.update { it.copy(isPlaying = false) }
+                    stopProgressTracker()
+                }
+                syncPlaybackLocks()
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                val baseVol = getTargetNormalizationVolume(userPrefs.currentSettings)
+                if (!isCrossfading && !isSleepTimerFading) {
+                    primaryPlayerInstance.volume = baseVol * 0.2f
+                }
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
                 hasAudioFocus = true
+                if (!isCrossfading && !isSleepTimerFading) {
+                    primaryPlayerInstance.volume = getTargetNormalizationVolume(userPrefs.currentSettings)
+                }
+                if (wasPlayingBeforeTransientFocusLoss) {
+                    wasPlayingBeforeTransientFocusLoss = false
+                    if (!castManager.castState.value.isCasting) {
+                        ensureServiceStarted(promoteForeground = true)
+                        primaryPlayerInstance.play()
+                        if (isCrossfading) standbyPlayerInstance.play()
+                        _state.update { it.copy(isPlaying = true) }
+                        startProgressTracker()
+                        syncPlaybackLocks()
+                    }
+                }
             }
         }
     }
@@ -497,12 +575,51 @@ class PlaybackManager private constructor(private val context: Context) {
     private val skippedSponsorUuids = mutableSetOf<String>()
     private var sponsorFetchJob: Job? = null
 
-    fun ensureServiceStarted() {
+    fun ensureServiceStarted(promoteForeground: Boolean = false) {
         try {
             val intent = Intent(context, WaveMediaService::class.java)
-            context.startService(intent)
+            if (promoteForeground) {
+                try {
+                    ContextCompat.startForegroundService(context, intent)
+                } catch (fgEx: Exception) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                        fgEx is android.app.ForegroundServiceStartNotAllowedException
+                    ) {
+                        AppLogger.w("ForegroundServiceStartNotAllowedException on ensureServiceStarted; falling back to startService")
+                        runCatching { context.startService(intent) }
+                    } else {
+                        throw fgEx
+                    }
+                }
+            } else {
+                context.startService(intent)
+            }
         } catch (e: Exception) {
             AppLogger.e("Failed to ensure WaveMediaService is started", e)
+        }
+    }
+
+    fun onScreenInteractiveStateChanged(screenOn: Boolean) {
+        screenOffVolumeController.update(
+            primaryPlayerInstance.playWhenReady,
+            primaryPlayerInstance.playbackState
+        )
+        syncPlaybackLocks()
+        AppLogger.d("Screen interactive state changed: screenOn=$screenOn")
+    }
+
+    private fun syncPlaybackLocks() {
+        val holdLocks = BackgroundPlaybackPolicy.shouldHoldWakeAndWifiLocks(
+            isPlaying = _state.value.isPlaying || primaryPlayerInstance.isPlaying,
+            playWhenReady = primaryPlayerInstance.playWhenReady,
+            playbackState = primaryPlayerInstance.playbackState,
+            isResolving = _state.value.isResolving
+        )
+        if (holdLocks) {
+            wakeLockHelper.acquireContinuousPlaybackLock()
+        } else {
+            wakeLockHelper.releaseContinuousPlaybackLock()
+            wakeLockHelper.releaseTransitionLock()
         }
     }
 
@@ -611,13 +728,14 @@ class PlaybackManager private constructor(private val context: Context) {
         val current = _state.value.currentTrack ?: return
         if (_state.value.isPlaying) return
         requestAppAudioFocus()
-        ensureServiceStarted()
+        ensureServiceStarted(promoteForeground = true)
         if (primaryPlayerInstance.playbackState == Player.STATE_IDLE) {
             playTrack(current, _state.value.queue.ifEmpty { listOf(current) }, _state.value.activePlaylistId, _state.value.activePlaylistTitle)
         } else {
             primaryPlayerInstance.play()
             _state.update { it.copy(isPlaying = true) }
             startProgressTracker()
+            syncPlaybackLocks()
         }
     }
 
@@ -895,6 +1013,7 @@ class PlaybackManager private constructor(private val context: Context) {
                 screenOffVolumeController.update(exoPlayer.playWhenReady, playbackState)
                 when (playbackState) {
                     Player.STATE_BUFFERING -> {
+                        wakeLockHelper.acquireContinuousPlaybackLock()
                         _state.update { it.copy(isBuffering = true) }
                     }
                     Player.STATE_READY -> {
@@ -907,14 +1026,17 @@ class PlaybackManager private constructor(private val context: Context) {
                                 error = null
                             )
                         }
+                        syncPlaybackLocks()
                     }
                     Player.STATE_ENDED -> {
                         if (!isCrossfading) {
                             handleTrackEnded()
                         }
+                        syncPlaybackLocks()
                     }
                     Player.STATE_IDLE -> {
                         _state.update { it.copy(isBuffering = false) }
+                        syncPlaybackLocks()
                     }
                 }
             }
@@ -924,6 +1046,7 @@ class PlaybackManager private constructor(private val context: Context) {
                 screenOffVolumeController.update(exoPlayer.playWhenReady, exoPlayer.playbackState)
                 _state.update { it.copy(isPlaying = isPlaying) }
                 if (isPlaying) {
+                    ensureServiceStarted(promoteForeground = true)
                     wakeLockHelper.acquireContinuousPlaybackLock()
                     startProgressTracker()
                     _state.value.currentTrack?.let { track ->
@@ -940,8 +1063,8 @@ class PlaybackManager private constructor(private val context: Context) {
                         }
                     }
                 } else {
-                    wakeLockHelper.releaseContinuousPlaybackLock()
                     stopProgressTracker()
+                    syncPlaybackLocks()
                 }
                 if (!isRemoteSync) {
                     waveSyncManager?.onPlayerIsPlayingChanged(isPlaying, primaryPlayerInstance.currentPosition)
@@ -1165,6 +1288,8 @@ class PlaybackManager private constructor(private val context: Context) {
 
                             val deltaMs = currentPos - lastListeningSamplePosMs
                             if (deltaMs >= 15_000L && deltaMs < 60_000L) {
+                                // Renew continuous wake lock during multi-hour screen-off playback sessions
+                                wakeLockHelper.acquireContinuousPlaybackLock()
                                 lastListeningSamplePosMs = currentPos
                                 val deltaSec = (deltaMs / 1000L).toInt()
                                 scope.launch(Dispatchers.IO) {
@@ -1461,7 +1586,7 @@ class PlaybackManager private constructor(private val context: Context) {
         if (usbDirectActive || !settings.crossfadeEnabled || isCrossfading || isSleepTimerFading ||
             activeSleep.pauseWhenSongEnds || duration <= 10_000L
         ) {
-            if (!settings.automixDebugOverlay && _state.value.automixDebugInfo != null) {
+            if (_state.value.automixDebugInfo != null) {
                 _state.update { it.copy(automixDebugInfo = null) }
             }
             return
@@ -1493,7 +1618,7 @@ class PlaybackManager private constructor(private val context: Context) {
 
         var activePlan: AutomixPlan? = null
         var resolvedStyle = crossmixSettings.style.takeIf { it != CrossmixStyle.AUTO } ?: CrossmixStyle.SMOOTH_BLEND
-        if ((settings.automixCrossfade || settings.automixDebugOverlay) && currentTrack != null) {
+        if (settings.automixCrossfade && currentTrack != null) {
             scheduleBeatAnalysisIfMissing(currentTrack)
             scheduleBeatAnalysisIfMissing(nextTrack)
             val outBeat = localDatabase.getBeatAnalysisSync(currentTrack.id)
@@ -1508,17 +1633,12 @@ class PlaybackManager private constructor(private val context: Context) {
                 settings = crossmixSettings,
                 baseSeconds = settings.crossfadeDuration
             )
-            if (settings.automixCrossfade) {
-                activePlan = outcome.plan
-                resolvedStyle = outcome.plan?.style ?: CrossmixPlanner.resolveStyle(
-                    crossmixSettings,
-                    outBeat?.bpm,
-                    inBeat?.bpm
-                )
-            }
-            if (settings.automixDebugOverlay) {
-                _state.update { it.copy(automixDebugInfo = outcome.debugInfo) }
-            }
+            activePlan = outcome.plan
+            resolvedStyle = outcome.plan?.style ?: CrossmixPlanner.resolveStyle(
+                crossmixSettings,
+                outBeat?.bpm,
+                inBeat?.bpm
+            )
         }
 
         val effectiveOverlapMs = activePlan?.overlapMs ?: crossfadeDurationMs
@@ -1927,7 +2047,7 @@ class PlaybackManager private constructor(private val context: Context) {
         preShuffledQueue: List<TrackItem>? = null,
         initialPositionMs: Long = 0L
     ) {
-        ensureServiceStarted()
+        ensureServiceStarted(promoteForeground = true)
         if (queue.size > 1 && currentQueueProvider !is YouTubeRadioQueue) {
             currentQueueProvider = ListQueue(queue, playlistTitle ?: _state.value.queueTitle ?: "Queue")
         }
@@ -2178,6 +2298,7 @@ class PlaybackManager private constructor(private val context: Context) {
                             error = errMsg
                         )
                     }
+                    syncPlaybackLocks()
                 }
             }
         }
@@ -2203,26 +2324,30 @@ class PlaybackManager private constructor(private val context: Context) {
         val isActuallyPlaying = player.isPlaying || (player.playWhenReady && player.playbackState == Player.STATE_READY)
 
         if (isActuallyPlaying) {
+            wasPlayingBeforeTransientFocusLoss = false
             player.pause()
             if (isCrossfading) {
                 standbyPlayerInstance.pause()
             }
             _state.update { it.copy(isPlaying = false) }
             stopProgressTracker()
+            syncPlaybackLocks()
             if (!isRemoteSync) {
                 sync?.onLocalPause(player.currentPosition)
             }
         } else {
-            ensureServiceStarted()
+            ensureServiceStarted(promoteForeground = true)
             if (player.playbackState == Player.STATE_IDLE && _state.value.currentTrack != null) {
                 _state.value.currentTrack?.let { playTrack(it, _state.value.queue) }
             } else {
+                requestAppAudioFocus()
                 player.play()
                 if (isCrossfading) {
                     standbyPlayerInstance.play()
                 }
                 _state.update { it.copy(isPlaying = true) }
                 startProgressTracker()
+                syncPlaybackLocks()
                 if (!isRemoteSync) {
                     sync?.onLocalPlay(player.currentPosition)
                 }
@@ -3740,5 +3865,6 @@ class PlaybackManager private constructor(private val context: Context) {
         WaveEqualizer.release()
         primaryPlayerInstance.release()
         standbyPlayerInstance.release()
+        runCatching { playerCache?.release() }
     }
 }

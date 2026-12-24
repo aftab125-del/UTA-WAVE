@@ -82,9 +82,9 @@ fun PlayerSeeker(
     isPlaying: Boolean,
     onSeek: (Float) -> Unit,
     modifier: Modifier = Modifier,
-    activeColor: Color = Color(0xFFF3D7EC),
+    activeColor: Color = Color(0xFFEAEAEA),
     inactiveColor: Color = Color.White.copy(alpha = 0.22f),
-    thumbColor: Color = Color(0xFFF3D7EC),
+    thumbColor: Color = Color(0xFFEAEAEA),
     enableHaptics: Boolean = true
 ) {
     when (sliderStyle.uppercase()) {
@@ -144,9 +144,9 @@ fun BarSlider(
     progress: Float,
     onSeek: (Float) -> Unit,
     modifier: Modifier = Modifier,
-    activeColor: Color = Color(0xFFF3D7EC),
+    activeColor: Color = Color(0xFFEAEAEA),
     inactiveColor: Color = Color.White.copy(alpha = 0.22f),
-    thumbColor: Color = Color(0xFFF3D7EC),
+    thumbColor: Color = Color(0xFFEAEAEA),
     enableHaptics: Boolean = true,
     enabled: Boolean = true
 ) {
@@ -188,9 +188,9 @@ fun WavySlider(
     isPlaying: Boolean,
     onSeek: (Float) -> Unit,
     modifier: Modifier = Modifier,
-    activeColor: Color = Color(0xFFF3D7EC),
+    activeColor: Color = Color(0xFFEAEAEA),
     inactiveColor: Color = Color.White.copy(alpha = 0.22f),
-    thumbColor: Color = Color(0xFFF3D7EC),
+    thumbColor: Color = Color(0xFFEAEAEA),
     enableHaptics: Boolean = true,
     enabled: Boolean = true
 ) {
@@ -329,7 +329,7 @@ fun SlimSlider(
     progress: Float,
     onSeek: (Float) -> Unit,
     modifier: Modifier = Modifier,
-    activeColor: Color = Color(0xFFF3D7EC),
+    activeColor: Color = Color(0xFFEAEAEA),
     inactiveColor: Color = Color.White.copy(alpha = 0.22f),
     enableHaptics: Boolean = true,
     enabled: Boolean = true
@@ -469,7 +469,7 @@ fun PlayerSliderStyleDialog(
     BasicAlertDialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = Color(0xFF1E1424),
+            color = Color(0xFF181818),
             border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
             modifier = Modifier.fillMaxWidth().padding(16.dp)
         ) {
@@ -503,9 +503,9 @@ fun PlayerSliderStyleDialog(
                                 progress = 0.45f,
                                 onSeek = {},
                                 enabled = false,
-                                activeColor = Color(0xFFF3D7EC),
+                                activeColor = Color(0xFFEAEAEA),
                                 inactiveColor = Color.White.copy(alpha = 0.2f),
-                                thumbColor = Color(0xFFF3D7EC)
+                                thumbColor = Color(0xFFEAEAEA)
                             )
                         }
 
@@ -523,9 +523,9 @@ fun PlayerSliderStyleDialog(
                                 isPlaying = true,
                                 onSeek = {},
                                 enabled = false,
-                                activeColor = Color(0xFFF3D7EC),
+                                activeColor = Color(0xFFEAEAEA),
                                 inactiveColor = Color.White.copy(alpha = 0.2f),
-                                thumbColor = Color(0xFFF3D7EC)
+                                thumbColor = Color(0xFFEAEAEA)
                             )
                         }
                     }
@@ -548,7 +548,7 @@ fun PlayerSliderStyleDialog(
                                 progress = 0.65f,
                                 onSeek = {},
                                 enabled = false,
-                                activeColor = Color(0xFFF3D7EC),
+                                activeColor = Color(0xFFEAEAEA),
                                 inactiveColor = Color.White.copy(alpha = 0.2f)
                             )
                         }
@@ -566,9 +566,9 @@ fun PlayerSliderStyleDialog(
                                 progress = 0.5f,
                                 isPlaying = true,
                                 onSeek = {},
-                                activeColor = Color(0xFFF3D7EC),
+                                activeColor = Color(0xFFEAEAEA),
                                 inactiveColor = Color.White.copy(alpha = 0.2f),
-                                thumbColor = Color(0xFFF3D7EC)
+                                thumbColor = Color(0xFFEAEAEA)
                             )
                         }
                     }
@@ -579,7 +579,7 @@ fun PlayerSliderStyleDialog(
                     horizontalArrangement = Arrangement.End
                 ) {
                     TextButton(onClick = onDismiss) {
-                        Text("Cancel", color = Color(0xFFF2AEC7))
+                        Text("Cancel", color = Color(0xFFEAEAEA))
                     }
                 }
             }
@@ -595,8 +595,8 @@ private fun SliderPreviewCard(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    val borderColor = if (isSelected) Color(0xFFF2AEC7) else Color.White.copy(alpha = 0.12f)
-    val bgColor = if (isSelected) Color(0xFFF2AEC7).copy(alpha = 0.12f) else Color.White.copy(alpha = 0.04f)
+    val borderColor = if (isSelected) Color(0xFFEAEAEA) else Color.White.copy(alpha = 0.12f)
+    val bgColor = if (isSelected) Color(0xFFEAEAEA).copy(alpha = 0.12f) else Color.White.copy(alpha = 0.04f)
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -622,7 +622,7 @@ private fun SliderPreviewCard(
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                 fontSize = 12.sp
             ),
-            color = if (isSelected) Color(0xFFF2AEC7) else Color.White.copy(alpha = 0.8f),
+            color = if (isSelected) Color(0xFFEAEAEA) else Color.White.copy(alpha = 0.8f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

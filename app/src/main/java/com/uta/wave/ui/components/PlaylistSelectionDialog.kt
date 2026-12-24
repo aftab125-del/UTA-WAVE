@@ -67,7 +67,7 @@ fun PlaylistSelectionSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF140F18),
+        containerColor = Color(0xFF151515),
         scrimColor = Color.Black.copy(alpha = 0.65f),
         dragHandle = null,
         modifier = modifier
@@ -105,13 +105,13 @@ fun PlaylistSelectionSheet(
                     Icon(
                         imageVector = Icons.Default.Add,
                         contentDescription = "New",
-                        tint = Color(0xFFF3D7EC),
+                        tint = Color(0xFFEAEAEA),
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "New Playlist",
-                        color = Color(0xFFF3D7EC),
+                        color = Color(0xFFEAEAEA),
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 13.sp
                     )
@@ -145,7 +145,7 @@ fun PlaylistSelectionSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFF201826))
+                                .background(Color(0xFF1C1C1C))
                                 .clickable {
                                     if (localDatabase.isSongInPlaylist(pl.id, track.id)) {
                                         pendingDuplicatePlaylist = pl
@@ -161,13 +161,13 @@ fun PlaylistSelectionSheet(
                                 modifier = Modifier
                                     .size(40.dp)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFF2E2235)),
+                                    .background(Color(0xFF282828)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.PlaylistPlay,
                                     contentDescription = null,
-                                    tint = Color(0xFFF3D7EC),
+                                    tint = Color(0xFFEAEAEA),
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -215,11 +215,11 @@ fun PlaylistSelectionSheet(
                         label = { Text("Playlist Name") },
                         singleLine = true,
                         colors = TextFieldDefaults.colors(
-                            focusedContainerColor = Color(0xFF1E1724),
-                            unfocusedContainerColor = Color(0xFF1E1724),
+                            focusedContainerColor = Color(0xFF181818),
+                            unfocusedContainerColor = Color(0xFF181818),
                             focusedTextColor = Color.White,
                             unfocusedTextColor = Color.White,
-                            focusedIndicatorColor = Color(0xFFF3D7EC)
+                            focusedIndicatorColor = Color(0xFFEAEAEA)
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -233,9 +233,9 @@ fun PlaylistSelectionSheet(
                             showCreateDialog = false
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF3D7EC))
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEAEAEA))
                 ) {
-                    Text(text = "Create", color = Color(0xFF3B1E38), fontWeight = FontWeight.Bold)
+                    Text(text = "Create", color = Color(0xFF111111), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -243,7 +243,7 @@ fun PlaylistSelectionSheet(
                     Text(text = "Cancel", color = TextSecondary)
                 }
             },
-            containerColor = Color(0xFF1D1623)
+            containerColor = Color(0xFF181818)
         )
     }
 
@@ -271,9 +271,9 @@ fun PlaylistSelectionSheet(
                         pendingDuplicatePlaylist = null
                         onDismiss()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF3D7EC))
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEAEAEA))
                 ) {
-                    Text(text = "Add Anyway", color = Color(0xFF3B1E38), fontWeight = FontWeight.Bold)
+                    Text(text = "Add Anyway", color = Color(0xFF111111), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -281,7 +281,7 @@ fun PlaylistSelectionSheet(
                     Text(text = "Cancel", color = TextSecondary)
                 }
             },
-            containerColor = Color(0xFF1D1623)
+            containerColor = Color(0xFF181818)
         )
     }
 }

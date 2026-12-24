@@ -4,8 +4,11 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
 import android.os.Binder
 import android.os.Build
@@ -82,6 +85,16 @@ class WaveMediaService : MediaLibraryService() {
         @Volatile
         var isRunning: Boolean = false
             private set
+
+        fun canHandleMediaButton(context: Context): Boolean {
+            return runCatching {
+                val st = PlaybackManager.getInstance(context.applicationContext).state.value
+                BackgroundPlaybackPolicy.canHandleExternalMediaButton(
+                    hasCurrentTrack = st.currentTrack != null,
+                    queueNotEmpty = st.queue.isNotEmpty()
+                )
+            }.getOrDefault(false)
+        }
     }
 
     private var mediaSession: MediaLibrarySession? = null
@@ -841,10 +854,14 @@ class WaveMediaService : MediaLibraryService() {
 
         setMediaNotificationProvider(
             WaveNotificationProvider(
-                this,
-                { NOTIFICATION_ID },
-                CHANNEL_ID,
-                R.string.music_player
+                context = this,
+                notificationIdProvider = { NOTIFICATION_ID },
+                channelId = CHANNEL_ID,
+                channelNameResourceId = R.string.music_player,
+                transitionStateProvider = {
+                    val s = playbackManager.state.value
+                    s.isResolving to s.isBuffering
+                }
             ).apply {
                 setSmallIcon(R.drawable.ic_wave_notification)
             }
@@ -877,22 +894,45 @@ class WaveMediaService : MediaLibraryService() {
             }
         }
 
-        // Reactively observe playback state and update notification custom layout & prefetch
+        // Observe only meaningful notification/control fields (never 10Hz positionMs ticks)
         serviceScope.launch {
-            playbackManager.state.collect { state ->
-                updateNotification()
+            combine(
+                playbackManager.state,
+                localDatabase.favoritesFlow
+            ) { state, favs ->
+                val track = state.currentTrack
+                val isPodcast = track != null && PodcastEpisodePolicy.isPodcastEpisode(track, state.durationMs)
+                val isLiked = track != null && favs.any { it.id == track.id || it.videoId == track.videoId }
+                BackgroundPlaybackPolicy.NotificationStateKey(
+                    trackId = track?.id,
+                    isPlaying = state.isPlaying,
+                    isResolving = state.isResolving,
+                    isLiked = isLiked,
+                    isShuffle = state.isShuffle,
+                    repeatMode = state.repeatMode,
+                    isPodcast = isPodcast,
+                    speedLabel = if (isPodcast) PodcastEpisodePolicy.formatSpeedLabel(state.playbackSpeed) else ""
+                )
+            }
+                .distinctUntilChanged()
+                .collect {
+                    updateNotification()
+                }
+        }
 
-                // Prefetch upcoming song's artwork
-                val queue = state.queue
-                val nextIndex = state.queueIndex + 1
-                if (nextIndex in queue.indices) {
-                    val nextTrack = queue[nextIndex]
-                    if (nextTrack.artworkUrl.isNotBlank()) {
-                        bitmapLoader.prefetch(Uri.parse(nextTrack.artworkUrl))
+        // Prefetch upcoming song's artwork only when next track changes
+        serviceScope.launch {
+            playbackManager.state
+                .map { state -> state.queue.getOrNull(state.queueIndex + 1)?.artworkUrl }
+                .distinctUntilChanged()
+                .collect { nextArtworkUrl ->
+                    if (!nextArtworkUrl.isNullOrBlank()) {
+                        bitmapLoader.prefetch(Uri.parse(nextArtworkUrl))
                     }
                 }
-            }
         }
+
+        registerScreenStateReceiver()
 
         // Keep home-screen widgets synced cleanly on metadata, queue, favorite, or playback changes
         serviceScope.launch(Dispatchers.IO) {
@@ -924,10 +964,9 @@ class WaveMediaService : MediaLibraryService() {
             }
         }
 
-        // Reactively observe favorites to update Like heart icon in notification & widgets
+        // Reactively observe favorites to refresh widgets (notification updates handled via distinctUntilChanged combine)
         serviceScope.launch {
             localDatabase.favoritesFlow.collect {
-                updateNotification()
                 val wm = WaveWidgetManager.getInstance(this@WaveMediaService)
                 if (wm.hasAnyActiveWidgets()) {
                     serviceScope.launch(Dispatchers.IO) { wm.refreshFromCurrentState() }
@@ -1099,8 +1138,53 @@ class WaveMediaService : MediaLibraryService() {
         super.onTaskRemoved(rootIntent)
     }
 
+    private val screenStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> playbackManager.onScreenInteractiveStateChanged(screenOn = false)
+                Intent.ACTION_SCREEN_ON -> playbackManager.onScreenInteractiveStateChanged(screenOn = true)
+            }
+        }
+    }
+
+    @Volatile
+    private var isScreenStateReceiverRegistered = false
+
+    private fun registerScreenStateReceiver() {
+        if (isScreenStateReceiverRegistered) return
+        try {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+            }
+            registerReceiver(screenStateReceiver, filter)
+            isScreenStateReceiverRegistered = true
+        } catch (e: Exception) {
+            AppLogger.w("Failed to register screen state receiver: ${e.message}")
+        }
+    }
+
+    override fun startForegroundService(service: Intent?): ComponentName? {
+        return try {
+            super.startForegroundService(service)
+        } catch (e: Exception) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                e is android.app.ForegroundServiceStartNotAllowedException
+            ) {
+                AppLogger.w("Suppressed ForegroundServiceStartNotAllowedException in WaveMediaService")
+                null
+            } else {
+                throw e
+            }
+        }
+    }
+
     override fun onDestroy() {
         isRunning = false
+        if (isScreenStateReceiverRegistered) {
+            runCatching { unregisterReceiver(screenStateReceiver) }
+            isScreenStateReceiverRegistered = false
+        }
         serviceScope.cancel()
         if (::playbackManager.isInitialized) {
             playbackManager.wakeLockHelper.releaseAll()
