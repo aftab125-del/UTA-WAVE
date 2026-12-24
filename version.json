@@ -1,8 +1,8 @@
 {
-  "versionCode": 17,
-  "versionName": "1.2.3",
-  "title": "UTA-wave 1.2.3 — Mid-Track Stream Cutoff Fix & Service Uptime Accuracy",
-  "changelog": "\u2022 Full-Track Playback Fix: Added tail-byte verification on YouTube stream URLs before playback, rotating away from clients capped at ~1 MiB (<1 minute) and maintaining per-track client exclusions\n\u2022 Seamless Mid-Track Recovery: On permanent 403/416/truncation mid-stream failures, PlaybackManager retires the failing client, evicts partial cache entries, re-resolves from a verified fallback client, and resumes from exact position instead of auto-skipping\n\u2022 DataSource & Cache Stability: Fixed conflicting User-Agent and duplicate Accept-Encoding headers, scoped SimpleCache by track and quality key, tuned ExoPlayer buffer targets, handled SocketTimeoutException retries cleanly, and guarded standby pre-arm errors\n\u2022 Accurate Service Uptime: Fixed HTTP 403/404/4xx false-positive ONLINE checks, added HEAD-405 GET Range fallback, replaced dead Tidal/Shazam endpoints, and added a YouTube InnerTube probe",
+  "versionCode": 18,
+  "versionName": "1.2.4",
+  "title": "UTA-wave 1.2.4 — Liquid Glass Player Top Pill & Elevated Placement",
+  "changelog": "\u2022 Liquid Glass Top Pill: Replaced the dark flat Static | Live Canvas | Crossfade pill with MiniPlayer's crystal Liquid Glass optics, real-time blurred refraction, lens dispersion, and bright top rim\n\u2022 Player Backdrop Sampling: Recorded the fullscreen player artwork & Live Canvas behind the pill so bright and dark covers shine clearly through the frosted glass\n\u2022 Higher Compact Positioning: Moved the top pill 16dp higher directly beneath the status bar while keeping clock and battery clearance",
   "downloadUrl": "https://raw.githubusercontent.com/aftab125-del/UTA-WAVE/main/app-latest.apk",
   "mandatory": false
 }

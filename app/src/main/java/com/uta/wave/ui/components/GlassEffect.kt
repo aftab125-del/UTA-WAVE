@@ -101,6 +101,36 @@ fun isGlassSupported(sdkInt: Int = Build.VERSION.SDK_INT): Boolean = sdkInt >= B
  */
 fun glassSaturation(vibrancy: Float): Float = 1f + 0.5f * vibrancy.coerceIn(0f, 2f)
 
+/**
+ * Matches [MiniPlayer]'s liquid glass eligibility while honoring [GlassComponent.PLAYER].
+ */
+internal fun shouldUsePlayerPillGlass(
+    miniPlayerBackgroundStyle: String,
+    config: GlassEffectConfig,
+    sdkInt: Int = Build.VERSION.SDK_INT
+): Boolean {
+    val isGlassSelected = miniPlayerBackgroundStyle == "LIQUID_GLASS" ||
+        config.isEnabledFor(GlassComponent.MINI_PLAYER) ||
+        config.isEnabledFor(GlassComponent.PLAYER)
+    return isGlassSelected && isGlassSupported(sdkInt)
+}
+
+/**
+ * Lightens adaptive dark tint opacity for the floating player overlay pill so album art and Live
+ * Canvas refract cleanly like crystal glass without turning into a heavy dark bar over bright art.
+ */
+internal fun playerOverlayPillGlassConfig(config: GlassEffectConfig): GlassEffectConfig {
+    val lightenedOpacity = (config.surfaceOpacity * 0.34f).coerceIn(0.06f, 0.16f)
+    return if (config.surfaceTintColor.isSpecified) {
+        config.copy(surfaceOpacity = lightenedOpacity)
+    } else {
+        config.copy(
+            surfaceTintColor = Color(0xFF1A1A1A),
+            surfaceOpacity = lightenedOpacity
+        )
+    }
+}
+
 val LocalGlassEffectConfig = staticCompositionLocalOf { GlassEffectConfig() }
 
 /** The backdrop content (app UI) that glass surfaces sample from. */

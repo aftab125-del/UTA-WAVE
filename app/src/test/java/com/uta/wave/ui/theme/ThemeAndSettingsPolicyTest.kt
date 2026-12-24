@@ -1,5 +1,9 @@
 package com.uta.wave.ui.theme
 
+import androidx.compose.ui.graphics.Color
+import com.uta.wave.ui.components.GlassEffectConfig
+import com.uta.wave.ui.components.playerOverlayPillGlassConfig
+import com.uta.wave.ui.components.shouldUsePlayerPillGlass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -103,5 +107,32 @@ class ThemeAndSettingsPolicyTest {
 
         // Permanent dark monochrome: light mode & Material You color switchers are excluded
         assertTrue(ThemePolicy.filterSettings(ThemePolicy.DEFAULT_SETTINGS_CATALOG, "material you").isEmpty())
+    }
+
+    @Test
+    fun playerOverlayPillGlass_mirrorsMiniPlayerEligibilityAndLightensAdaptiveTint() {
+        val defaultCfg = GlassEffectConfig(globalEnabled = true, surfaceOpacity = 0.4f)
+        assertTrue(shouldUsePlayerPillGlass("LIQUID_GLASS", defaultCfg, sdkInt = 34))
+        assertTrue(shouldUsePlayerPillGlass("SOLID", defaultCfg, sdkInt = 34))
+        assertFalse(shouldUsePlayerPillGlass("LIQUID_GLASS", defaultCfg, sdkInt = 30))
+        assertFalse(
+            shouldUsePlayerPillGlass(
+                "SOLID",
+                GlassEffectConfig(globalEnabled = false),
+                sdkInt = 34
+            )
+        )
+
+        val lightened = playerOverlayPillGlassConfig(defaultCfg)
+        assertEquals(0.136f, lightened.surfaceOpacity, 0.001f)
+        assertEquals(Color(0xFF1A1A1A), lightened.surfaceTintColor)
+
+        val highOpacityCfg = GlassEffectConfig(globalEnabled = true, surfaceOpacity = 0.9f, surfaceTintColor = Color(0xFF223344))
+        val clamped = playerOverlayPillGlassConfig(highOpacityCfg)
+        assertEquals(0.16f, clamped.surfaceOpacity, 0.001f)
+        assertEquals(Color(0xFF223344), clamped.surfaceTintColor)
+
+        val lowOpacityCfg = GlassEffectConfig(globalEnabled = true, surfaceOpacity = 0.05f)
+        assertEquals(0.06f, playerOverlayPillGlassConfig(lowOpacityCfg).surfaceOpacity, 0.001f)
     }
 }

@@ -81,6 +81,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -103,6 +104,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -152,6 +154,7 @@ import com.uta.wave.ui.components.CanvasArtworkPlayer
 import com.uta.wave.ui.components.DownloadQualityBottomSheet
 import com.uta.wave.ui.components.EqualizerSheet
 import com.uta.wave.ui.components.GlassComponent
+import com.uta.wave.ui.components.LocalAppBackdrop
 import com.uta.wave.ui.components.LocalGlassEffectConfig
 import com.uta.wave.ui.components.PLAYER_BLUR_MULTIPLIER
 import com.uta.wave.ui.components.PlaybackLogsDialog
@@ -160,7 +163,11 @@ import com.uta.wave.ui.components.ScallopedFlowerShape
 import com.uta.wave.ui.components.SongDetailsDialog
 import com.uta.wave.ui.components.SongEditorDialog
 import com.uta.wave.ui.components.TempoPitchDialog
+import com.uta.wave.ui.components.backdrop.backdrops.layerBackdrop
+import com.uta.wave.ui.components.backdrop.backdrops.rememberLayerBackdrop
 import com.uta.wave.ui.components.liquidGlass
+import com.uta.wave.ui.components.playerOverlayPillGlassConfig
+import com.uta.wave.ui.components.shouldUsePlayerPillGlass
 import com.uta.wave.data.podcast.PodcastEpisodePolicy
 import com.uta.wave.ui.podcast.PodcastVideoModal
 import com.uta.wave.ui.components.SquigglySlider
@@ -299,6 +306,11 @@ fun FullscreenPlayerSheet(
 
     val glassConfig = LocalGlassEffectConfig.current
     val useGlass = glassConfig.isEnabledFor(GlassComponent.PLAYER)
+    val usePillGlass = shouldUsePlayerPillGlass(
+        miniPlayerBackgroundStyle = settings.miniplayerBackgroundStyle,
+        config = glassConfig
+    )
+    val playerBackdrop = rememberLayerBackdrop { drawRect(Color.Black) }
 
     val clearArtworkAlpha by animateFloatAsState(
         targetValue = if (showLyrics) 0f else 1f,
@@ -520,6 +532,11 @@ fun FullscreenPlayerSheet(
             canvasArtwork?.preferredAnimationUrl != null
         val isFullBleedCanvas = effectiveCanvasMode == CanvasDisplayMode.FULL_BLEED && hasCanvasVideo
 
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .let { base -> if (usePillGlass) base.layerBackdrop(playerBackdrop) else base }
+        ) {
         if (isAppleMusic) {
             // LAYER 1: Deep atmospheric blurred background (downsampled before Gaussian blur to save GPU fill)
             val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -761,7 +778,10 @@ fun FullscreenPlayerSheet(
                 )
             }
         }
+        }
 
+        val effectivePillBackdrop = if (usePillGlass) playerBackdrop else LocalAppBackdrop.current
+        CompositionLocalProvider(LocalAppBackdrop provides effectivePillBackdrop) {
         if (showLyrics) {
             val liveLyricsPosMs by playbackManager.positionFlow.collectAsState()
             LyricsSheet(
@@ -786,7 +806,7 @@ fun FullscreenPlayerSheet(
                     .fillMaxSize()
                     .statusBarsPadding()
                     .then(swipeCollapseModifier)
-                    .padding(top = 8.dp, bottom = 24.dp),
+                    .padding(top = 0.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 // Single Floating Top Pill Bar: Static | Live Canvas | Crossfade ON/OFF Slider
@@ -794,7 +814,7 @@ fun FullscreenPlayerSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(swipeCollapseModifier)
-                        .padding(top = 10.dp, start = 14.dp, end = 14.dp),
+                        .padding(top = 2.dp, start = 14.dp, end = 14.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     PlayerVisualModePill(
@@ -808,7 +828,9 @@ fun FullscreenPlayerSheet(
                             if (enabled && settings.crossfadeDuration < 1f) {
                                 userPrefs.updateCrossfadeDuration(5.0f)
                             }
-                        }
+                        },
+                        useGlass = usePillGlass,
+                        glassConfig = glassConfig
                     )
                 }
 
@@ -1804,6 +1826,7 @@ fun FullscreenPlayerSheet(
                     .padding(top = 104.dp)
             )
         }
+        }
     }
 
 
@@ -2202,19 +2225,50 @@ private fun PlayerVisualModePill(
     onModeSelected: (PlayerVisualMode) -> Unit,
     crossfadeEnabled: Boolean,
     onCrossfadeChanged: (Boolean) -> Unit,
+    useGlass: Boolean,
+    glassConfig: com.uta.wave.ui.components.GlassEffectConfig,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        shape = CircleShape,
-        color = Color.Black.copy(alpha = 0.64f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
-        shadowElevation = 10.dp,
-        modifier = modifier
-    ) {
+    val pillShape = RoundedCornerShape(28.dp)
+    val containerModifier = if (useGlass) {
+        modifier
+            .liquidGlass(
+                config = playerOverlayPillGlassConfig(glassConfig),
+                shape = pillShape
+            )
+    } else {
+        modifier
+            .shadow(
+                elevation = 14.dp,
+                shape = pillShape,
+                spotColor = Color.Black.copy(alpha = 0.45f)
+            )
+            .clip(pillShape)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0x382A2A2A),
+                        Color(0x2B141414)
+                    )
+                )
+            )
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.30f),
+                        Color.White.copy(alpha = 0.10f)
+                    )
+                ),
+                shape = pillShape
+            )
+    }
+
+    Box(modifier = containerModifier) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
-            modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp)
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
         ) {
             PlayerVisualModePillTab(
                 title = "Static",
@@ -2233,7 +2287,7 @@ private fun PlayerVisualModePill(
                     .padding(horizontal = 4.dp)
                     .width(1.dp)
                     .height(16.dp)
-                    .background(Color.White.copy(alpha = 0.18f))
+                    .background(Color.White.copy(alpha = 0.24f))
             )
             CrossfadeSliderToggle(
                 enabled = crossfadeEnabled,
@@ -2300,7 +2354,12 @@ private fun CrossfadeSliderToggle(
             maxLines = 1,
             style = MaterialTheme.typography.labelMedium.copy(
                 fontWeight = if (enabled) FontWeight.SemiBold else FontWeight.Medium,
-                fontSize = 11.sp
+                fontSize = 11.sp,
+                shadow = Shadow(
+                    color = Color.Black.copy(alpha = 0.42f),
+                    offset = Offset(0f, 1f),
+                    blurRadius = 4f
+                )
             ),
             color = labelColor
         )
@@ -2345,12 +2404,17 @@ private fun PlayerVisualModePillTab(
     onClick: () -> Unit
 ) {
     val pillBg by animateColorAsState(
-        targetValue = if (isSelected) Color.White.copy(alpha = 0.22f) else Color.Transparent,
+        targetValue = if (isSelected) Color.White.copy(alpha = 0.24f) else Color.Transparent,
         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
         label = "visualModePillBg"
     )
+    val pillBorderColor by animateColorAsState(
+        targetValue = if (isSelected) Color.White.copy(alpha = 0.28f) else Color.Transparent,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "visualModePillBorder"
+    )
     val contentTint by animateColorAsState(
-        targetValue = if (isSelected) Color.White else Color.White.copy(alpha = 0.68f),
+        targetValue = if (isSelected) Color.White else Color.White.copy(alpha = 0.80f),
         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
         label = "visualModePillTint"
     )
@@ -2360,6 +2424,7 @@ private fun PlayerVisualModePillTab(
         modifier = Modifier
             .clip(CircleShape)
             .background(pillBg, CircleShape)
+            .border(0.5.dp, pillBorderColor, CircleShape)
             .clickable(onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 6.dp)
     ) {
@@ -2376,7 +2441,12 @@ private fun PlayerVisualModePillTab(
             style = MaterialTheme.typography.labelMedium.copy(
                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                 fontSize = 11.5.sp,
-                letterSpacing = 0.1.sp
+                letterSpacing = 0.1.sp,
+                shadow = Shadow(
+                    color = Color.Black.copy(alpha = 0.42f),
+                    offset = Offset(0f, 1f),
+                    blurRadius = 4f
+                )
             ),
             color = contentTint
         )
