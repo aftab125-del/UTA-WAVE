@@ -40,6 +40,8 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
@@ -48,6 +50,8 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Cast
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
@@ -55,6 +59,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -75,6 +80,9 @@ import androidx.compose.ui.unit.sp
 import com.uta.wave.audio.UnifiedPlaybackState
 import com.uta.wave.core.model.TrackItem
 import com.uta.wave.desktop.DesktopNavTab
+import com.uta.wave.desktop.DesktopShortcutAction
+import com.uta.wave.desktop.DesktopShortcuts
+import com.uta.wave.desktop.data.DesktopPreferences
 
 data class FloatingTabItem(
     val tab: DesktopNavTab,
@@ -84,7 +92,9 @@ data class FloatingTabItem(
 
 val MainFloatingTabs = listOf(
     FloatingTabItem(DesktopNavTab.HOME, Icons.Filled.Home, Icons.Outlined.Home),
+    FloatingTabItem(DesktopNavTab.EXPLORE, Icons.Filled.Explore, Icons.Outlined.Explore),
     FloatingTabItem(DesktopNavTab.LIBRARY, Icons.AutoMirrored.Filled.QueueMusic, Icons.AutoMirrored.Outlined.QueueMusic),
+    FloatingTabItem(DesktopNavTab.DOWNLOADS, Icons.Filled.DownloadDone, Icons.Outlined.Download),
     FloatingTabItem(DesktopNavTab.SETTINGS, Icons.Filled.Settings, Icons.Outlined.Settings)
 )
 
@@ -107,21 +117,27 @@ fun DesktopFloatingNavBar(
     onTogglePlayPause: () -> Unit = {},
     onExpandPlayer: () -> Unit = {},
     backdrop: DesktopBackdrop? = null,
+    showCtrlHints: Boolean = false,
+    customShortcuts: Map<String, String> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
-    // Vinyl Disc 360-degree rotation for inline collapsed mode
-    val infiniteTransition = rememberInfiniteTransition(label = "InlineVinylTransition")
-    val rotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 8000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "InlineVinylRotation"
-    )
+    val desktopSettings by remember { DesktopPreferences.getInstance().settings }.collectAsState()
 
-    val currentRotation = if (playbackState.isPlaying) rotation else 0f
+    // Vinyl Disc 360-degree rotation for inline collapsed mode (honors reducedMotion)
+    val shouldSpinVinyl = playbackState.isPlaying && !desktopSettings.reducedMotion
+    val currentRotation = if (shouldSpinVinyl) {
+        val infiniteTransition = rememberInfiniteTransition(label = "InlineVinylTransition")
+        val rotation by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 8000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "InlineVinylRotation"
+        )
+        rotation
+    } else 0f
     val hasTrack = currentTrack != null || !playbackState.videoId.isNullOrBlank()
 
     AnimatedContent(
@@ -168,7 +184,7 @@ fun DesktopFloatingNavBar(
                     Icon(
                         imageVector = activeTabItem.selectedIcon,
                         contentDescription = "Expand Navigation Bar",
-                        tint = if (isTabHovered) Color.White else Color(0xFFC084FC),
+                        tint = if (isTabHovered) Color.White else UtaDesktopColors.Secondary,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -215,7 +231,7 @@ fun DesktopFloatingNavBar(
                                 modifier = Modifier
                                     .size(36.dp)
                                     .clip(CircleShape)
-                                    .border(1.dp, Color(0xFF8B5CF6).copy(alpha = 0.6f), CircleShape),
+                                    .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (!artUrl.isNullOrBlank()) {
@@ -231,13 +247,13 @@ fun DesktopFloatingNavBar(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .background(Color(0xFF1E1728)),
+                                            .background(UtaDesktopColors.SurfaceElevated),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             Icons.Filled.MusicNote,
                                             contentDescription = null,
-                                            tint = Color(0xFFC084FC),
+                                            tint = UtaDesktopColors.Primary,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -247,8 +263,8 @@ fun DesktopFloatingNavBar(
                                     modifier = Modifier
                                         .size(7.dp)
                                         .clip(CircleShape)
-                                        .background(Color(0xFF1B1522))
-                                        .border(0.5.dp, Color(0xFF8B5CF6), CircleShape)
+                                        .background(UtaDesktopColors.Background)
+                                        .border(0.5.dp, Color.White.copy(alpha = 0.5f), CircleShape)
                                 )
                             }
 
@@ -268,8 +284,8 @@ fun DesktopFloatingNavBar(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = playbackState.artist.ifBlank { currentTrack?.artist ?: "UTA-WAVE" },
-                                    color = Color(0xFFC084FC),
+                                    text = playbackState.artist.ifBlank { currentTrack?.artist ?: "UTA-wave" },
+                                    color = UtaDesktopColors.Secondary,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1,
@@ -324,15 +340,7 @@ fun DesktopFloatingNavBar(
                                 modifier = Modifier
                                     .fillMaxWidth(fraction = progress)
                                     .height(2.dp)
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            listOf(
-                                                Color(0xFF8B5CF6),
-                                                Color(0xFFEC4899),
-                                                Color(0xFF38BDF8)
-                                            )
-                                        )
-                                    )
+                                    .background(UtaDesktopColors.MonoProgressBrush)
                             )
                         }
                     }
@@ -363,7 +371,7 @@ fun DesktopFloatingNavBar(
                     Icon(
                         imageVector = if (isSearch) Icons.Filled.Search else Icons.Outlined.Search,
                         contentDescription = "Search",
-                        tint = if (isSearch || isSearchHovered) Color.White else Color(0xFFC084FC),
+                        tint = if (isSearch || isSearchHovered) Color.White else UtaDesktopColors.Secondary,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -472,6 +480,32 @@ fun DesktopFloatingNavBar(
                                         )
                                     }
                                 }
+
+                                val shortcutAction = when (tabItem.tab) {
+                                    DesktopNavTab.HOME -> DesktopShortcutAction.HOME
+                                    DesktopNavTab.EXPLORE -> DesktopShortcutAction.EXPLORE
+                                    DesktopNavTab.LIBRARY -> DesktopShortcutAction.LIBRARY
+                                    DesktopNavTab.DOWNLOADS -> DesktopShortcutAction.DOWNLOADS
+                                    DesktopNavTab.SETTINGS -> DesktopShortcutAction.SETTINGS
+                                    DesktopNavTab.SEARCH -> DesktopShortcutAction.SEARCH
+                                }
+                                if (showCtrlHints) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(2.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(UtaDesktopColors.Primary)
+                                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                                    ) {
+                                        Text(
+                                            text = DesktopShortcuts.badgeFor(shortcutAction, customShortcuts),
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = UtaDesktopColors.OnPrimary
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -485,7 +519,7 @@ fun DesktopFloatingNavBar(
                 val isSearchHovered by searchInteractionSource.collectIsHoveredAsState()
 
                 val searchBorderBrush = if (isSearch) {
-                    Brush.sweepGradient(listOf(Color(0xFF8B5CF6), Color(0xFFEC4899), Color(0xFF8B5CF6)))
+                    UtaDesktopColors.MonoSweepBrush
                 } else {
                     GlassSpecularBorderBrush
                 }
@@ -494,7 +528,7 @@ fun DesktopFloatingNavBar(
                     targetValue = when {
                         isSearch -> Color.White
                         isSearchHovered -> Color.White
-                        else -> Color(0xFFC084FC)
+                        else -> UtaDesktopColors.Secondary
                     },
                     label = "searchIconTint"
                 )
@@ -513,7 +547,7 @@ fun DesktopFloatingNavBar(
                             if (isSearch) {
                                 Modifier.background(
                                     Brush.radialGradient(
-                                        listOf(Color(0x558B5CF6), Color.Transparent)
+                                        listOf(Color.White.copy(alpha = 0.22f), Color.Transparent)
                                     ),
                                     CircleShape
                                 )
@@ -534,6 +568,23 @@ fun DesktopFloatingNavBar(
                         tint = searchIconTint,
                         modifier = Modifier.size(22.dp)
                     )
+                    if (showCtrlHints) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(4.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(UtaDesktopColors.Primary)
+                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = DesktopShortcuts.badgeFor(DesktopShortcutAction.SEARCH, customShortcuts),
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = UtaDesktopColors.OnPrimary
+                            )
+                        }
+                    }
                 }
             }
         }

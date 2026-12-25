@@ -8,7 +8,7 @@ $ErrorActionPreference = "Stop"
 $RepoDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $RepoDir
 
-$JarPath = Join-Path $RepoDir "desktopApp\build\compose\jars\UTA-wave-windows-x64-1.0.0.jar"
+$JarPath = Join-Path $RepoDir "desktopApp\build\compose\jars\UTA-wave-windows-x64-1.2.5.jar"
 
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host "         UTA-WAVE - Windows Desktop Runner                " -ForegroundColor Cyan

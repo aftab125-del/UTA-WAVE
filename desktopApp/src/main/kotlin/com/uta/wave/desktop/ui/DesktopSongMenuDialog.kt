@@ -28,6 +28,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Info
@@ -36,6 +38,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -45,6 +48,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,8 +66,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.uta.wave.audio.UnifiedPlaybackState
 import com.uta.wave.core.model.TrackItem
+import com.uta.wave.desktop.audio.DesktopStreamTelemetry
+import com.uta.wave.desktop.data.DesktopOfflineManager
 import com.uta.wave.desktop.data.DesktopPlaylist
+import com.uta.wave.desktop.data.DesktopStreamResult
 
 /**
  * Desktop equivalent of mobile's SongMenuBottomSheet.kt.
@@ -76,6 +84,8 @@ fun DesktopSongMenuDialog(
     database: com.uta.wave.desktop.data.DesktopDatabase,
     isInQueue: Boolean = false,
     playlistId: String? = null,
+    playbackState: UnifiedPlaybackState? = null,
+    resolvedStream: DesktopStreamResult? = null,
     onDismiss: () -> Unit,
     onPlayNext: (TrackItem) -> Unit,
     onAddToQueue: (TrackItem) -> Unit,
@@ -87,6 +97,7 @@ fun DesktopSongMenuDialog(
 ) {
     val library = remember(database) { database.loadLibrary() }
     var isFav by remember(track) { mutableStateOf(database.isFavorite(track.id.ifBlank { track.videoId })) }
+    var isDisliked by remember(track) { mutableStateOf(database.isDisliked(track.id.ifBlank { track.videoId })) }
     var playlistsState by remember { mutableStateOf(library.playlists) }
 
     DesktopSongMenuDialog(
@@ -95,9 +106,13 @@ fun DesktopSongMenuDialog(
         isInQueue = isInQueue,
         playlists = playlistsState,
         isFavorite = isFav,
+        isDisliked = isDisliked,
         onToggleFavorite = { t ->
             val nowFav = database.toggleFavorite(t)
             isFav = nowFav
+        },
+        onToggleDislike = { t ->
+            isDisliked = database.toggleDislike(t)
         },
         onPlayNext = onPlayNext,
         onAddToQueue = onAddToQueue,
@@ -122,6 +137,8 @@ fun DesktopSongMenuDialog(
             playlistsState = database.loadLibrary().playlists
         },
         onShare = onShare,
+        playbackState = playbackState,
+        resolvedStream = resolvedStream,
         onDismiss = onDismiss
     )
 }
@@ -133,7 +150,11 @@ fun DesktopSongMenuDialog(
     isInQueue: Boolean = false,
     playlists: List<DesktopPlaylist>,
     isFavorite: Boolean,
+    isDisliked: Boolean = false,
+    playbackState: UnifiedPlaybackState? = null,
+    resolvedStream: DesktopStreamResult? = null,
     onToggleFavorite: (TrackItem) -> Unit,
+    onToggleDislike: ((TrackItem) -> Unit)? = null,
     onPlayNext: (TrackItem) -> Unit,
     onAddToQueue: (TrackItem) -> Unit,
     onPinToSpeedDial: (TrackItem) -> Unit,
@@ -149,13 +170,18 @@ fun DesktopSongMenuDialog(
 ) {
     var showPlaylistPicker by remember { mutableStateOf(false) }
     var showSongDetails by remember { mutableStateOf(false) }
+    val offlineManager = remember { DesktopOfflineManager.getInstance() }
+    val offlineState by offlineManager.state.collectAsState()
+    val resolvedVid = remember(track) { track.videoId.ifBlank { track.id } }
+    val isTrackDownloaded = remember(offlineState.songs, resolvedVid) { offlineManager.isDownloaded(resolvedVid) }
+    val isTrackDownloading = offlineState.activeVideoId == resolvedVid || resolvedVid in offlineState.queuedVideoIds
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             modifier = Modifier
                 .width(440.dp)
                 .clip(RoundedCornerShape(20.dp)),
-            color = Color(0xFF140E18),
+            color = UtaDesktopColors.SurfaceElevated,
             border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
         ) {
             Column(
@@ -335,6 +361,31 @@ fun DesktopSongMenuDialog(
                         }
                     )
 
+                    // Download / Remove Offline
+                    DesktopActionMenuItem(
+                        icon = if (isTrackDownloaded) Icons.Filled.DownloadDone else Icons.Filled.Download,
+                        title = when {
+                            isTrackDownloaded -> "Downloaded Offline"
+                            isTrackDownloading && offlineState.activeVideoId == resolvedVid ->
+                                "Downloading (${(offlineState.activeProgress * 100).toInt()}%)..."
+                            isTrackDownloading -> "Queued for Download"
+                            else -> "Download for Offline"
+                        },
+                        subtitle = when {
+                            isTrackDownloaded -> "Tap to remove offline copy from disk"
+                            isTrackDownloading -> "Tap to cancel active download queue"
+                            else -> "Save audio locally for offline playback"
+                        },
+                        onClick = {
+                            when {
+                                isTrackDownloaded -> offlineManager.deleteDownloadedSong(resolvedVid)
+                                isTrackDownloading -> offlineManager.cancelDownloads()
+                                else -> offlineManager.downloadTrack(track, single = true)
+                            }
+                            onDismiss()
+                        }
+                    )
+
                     // Start Radio
                     DesktopActionMenuItem(
                         icon = Icons.Filled.Radio,
@@ -364,6 +415,19 @@ fun DesktopSongMenuDialog(
                         subtitle = "View song information and codec",
                         onClick = { showSongDetails = true }
                     )
+
+                    if (onToggleDislike != null) {
+                        DesktopActionMenuItem(
+                            icon = Icons.Filled.ThumbDown,
+                            title = if (isDisliked) "Remove Dislike" else "Dislike / Hide Track",
+                            subtitle = if (isDisliked) "Allow this track in filtered playlists" else "Flag track for filtering out of recommendations & playlists",
+                            iconTint = if (isDisliked) Color(0xFFEF4444) else Color.White.copy(alpha = 0.72f),
+                            onClick = {
+                                onToggleDislike(track)
+                                onDismiss()
+                            }
+                        )
+                    }
 
                     // Contextual: Remove from Playlist (if opened within playlist)
                     if (playlistId != null && onRemoveFromPlaylist != null) {
@@ -422,6 +486,8 @@ fun DesktopSongMenuDialog(
     if (showSongDetails) {
         DesktopSongDetailsModal(
             track = track,
+            playbackState = playbackState,
+            resolvedStream = resolvedStream,
             onDismiss = { showSongDetails = false }
         )
     }
@@ -501,7 +567,7 @@ fun DesktopPlaylistPickerModal(
             modifier = Modifier
                 .width(400.dp)
                 .clip(RoundedCornerShape(18.dp)),
-            color = Color(0xFF16121C),
+            color = UtaDesktopColors.SurfaceElevated,
             border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
         ) {
             Column(
@@ -533,7 +599,7 @@ fun DesktopPlaylistPickerModal(
                         placeholder = { Text("New playlist name...", fontSize = 12.sp, color = Color.White.copy(alpha = 0.4f)) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color(0xFF8B5CF6),
+                            focusedBorderColor = UtaDesktopColors.Primary,
                             unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
                             focusedTextColor = Color.White,
                             unfocusedTextColor = Color.White
@@ -549,11 +615,14 @@ fun DesktopPlaylistPickerModal(
                                 onCreateNewPlaylist(newPlaylistName.trim())
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8B5CF6)),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = UtaDesktopColors.Primary,
+                            contentColor = UtaDesktopColors.OnPrimary
+                        ),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.height(48.dp).pointerHoverIcon(PointerIcon.Hand)
                     ) {
-                        Icon(Icons.Filled.Add, contentDescription = null, tint = Color.White)
+                        Icon(Icons.Filled.Add, contentDescription = null, tint = UtaDesktopColors.OnPrimary)
                     }
                 }
 
@@ -584,13 +653,13 @@ fun DesktopPlaylistPickerModal(
                             ) {
                                 Surface(
                                     modifier = Modifier.size(36.dp).clip(RoundedCornerShape(6.dp)),
-                                    color = Color(0xFF221C2A)
+                                    color = UtaDesktopColors.SurfaceHigh
                                 ) {
                                     if (!p.coverUrl.isNullOrBlank()) {
                                         DesktopNetworkImage(url = p.coverUrl, contentDescription = p.name, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                                     } else {
                                         Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                            Icon(Icons.AutoMirrored.Filled.PlaylistPlay, contentDescription = null, tint = Color(0xFF8B5CF6), modifier = Modifier.size(18.dp))
+                                            Icon(Icons.AutoMirrored.Filled.PlaylistPlay, contentDescription = null, tint = UtaDesktopColors.Primary, modifier = Modifier.size(18.dp))
                                         }
                                     }
                                 }
@@ -616,14 +685,40 @@ fun DesktopPlaylistPickerModal(
 @Composable
 fun DesktopSongDetailsModal(
     track: TrackItem,
+    playbackState: UnifiedPlaybackState? = null,
+    resolvedStream: DesktopStreamResult? = null,
     onDismiss: () -> Unit
 ) {
+    val activeTelemetry = when {
+        playbackState != null && playbackState.videoId == track.videoId && playbackState.codecLabel.isNotBlank() ->
+            "${playbackState.codecLabel} (${playbackState.mimeType.ifBlank { "audio/mp4" }})" to
+                buildString {
+                    if (playbackState.bitrateKbps > 0) append("${playbackState.bitrateKbps} kbps") else append("Dynamic bitrate")
+                    if (playbackState.sourceClient.isNotBlank()) append(" · ${playbackState.sourceClient}")
+                }
+        resolvedStream != null -> {
+            val info = DesktopStreamTelemetry.fromMetadata(
+                mimeType = resolvedStream.mimeType,
+                bitrateBps = resolvedStream.bitrateBps,
+                itag = resolvedStream.itag,
+                clientId = resolvedStream.clientId,
+                streamUrl = resolvedStream.url
+            )
+            "${info.codecLabel} (${info.mimeType})" to
+                buildString {
+                    if (info.bitrateKbps > 0) append("${info.bitrateKbps} kbps") else append("Dynamic bitrate")
+                    if (info.sourceClient.isNotBlank()) append(" · ${info.sourceClient}")
+                }
+        }
+        else -> "AAC / Opus (Resolved on Play)" to "Selected automatically by InnerTube"
+    }
+
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             modifier = Modifier
                 .width(420.dp)
                 .clip(RoundedCornerShape(18.dp)),
-            color = Color(0xFF16121C),
+            color = UtaDesktopColors.SurfaceElevated,
             border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
         ) {
             Column(
@@ -648,8 +743,8 @@ fun DesktopSongDetailsModal(
                 DetailItemRow(label = "Artist", value = track.artist)
                 DetailItemRow(label = "Album", value = track.album ?: "Single / YouTube Music")
                 DetailItemRow(label = "Video ID", value = track.videoId.ifBlank { track.id })
-                DetailItemRow(label = "Audio Codec", value = "Opus / AAC (Lossless Stream)")
-                DetailItemRow(label = "Bitrate", value = "256 kbps (HQ Universe Lossless)")
+                DetailItemRow(label = "Audio Codec", value = activeTelemetry.first)
+                DetailItemRow(label = "Bitrate & Client", value = activeTelemetry.second)
                 DetailItemRow(label = "Duration", value = "${track.durationSeconds / 60}:${"%02d".format(track.durationSeconds % 60)}")
 
                 Spacer(modifier = Modifier.height(18.dp))

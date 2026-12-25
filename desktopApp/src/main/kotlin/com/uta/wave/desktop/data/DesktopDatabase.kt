@@ -65,8 +65,30 @@ data class DesktopPlaylist(
 data class DesktopLibrary(
     val playlists: List<DesktopPlaylist> = emptyList(),
     val likedSongs: List<TrackItem> = emptyList(),
-    val lastSyncedAt: Long = 0L
+    val lastSyncedAt: Long = 0L,
+    val dislikedVideoIds: Set<String> = emptySet()
 )
+
+object DesktopAiContentFilter {
+    private val aiPatterns = listOf(
+        Regex("""\[ai]""", RegexOption.IGNORE_CASE),
+        Regex("""\(ai\)""", RegexOption.IGNORE_CASE),
+        Regex("""\bai\s+cover\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bai\s+generated\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bai\s+remix\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bai\s+version\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bai\s+voice\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bsuno\s*ai\b""", RegexOption.IGNORE_CASE),
+        Regex("""\budio\b""", RegexOption.IGNORE_CASE),
+        Regex("""\brvc\s+cover\b""", RegexOption.IGNORE_CASE),
+        Regex("""#ai_?(?:music|song|cover)\b""", RegexOption.IGNORE_CASE)
+    )
+
+    fun isAiOrSlopTrack(track: TrackItem): Boolean {
+        val hay = "${track.title} ${track.artist} ${track.album.orEmpty()}"
+        return aiPatterns.any { it.containsMatchIn(hay) }
+    }
+}
 
 class DesktopDatabase private constructor() {
 
@@ -188,13 +210,26 @@ class DesktopDatabase private constructor() {
                 )
             }
 
+            val dislikedArray = root.optJSONArray("disliked_video_ids") ?: JSONArray()
+            val dislikedIds = buildSet {
+                for (i in 0 until dislikedArray.length()) {
+                    val v = dislikedArray.optString(i, "").trim()
+                    if (v.isNotEmpty()) add(v)
+                }
+            }
+
             val lastSynced = root.optLong("last_synced_at", 0L)
-            val result = DesktopLibrary(playlists = playlists, likedSongs = liked, lastSyncedAt = lastSynced)
+            val result = DesktopLibrary(
+                playlists = playlists,
+                likedSongs = liked,
+                lastSyncedAt = lastSynced,
+                dislikedVideoIds = dislikedIds
+            )
 
             if (hadMojibake) {
                 println("[DesktopDatabase] Mojibake repaired across library. Persisting sanitized library.json...")
                 try {
-                    saveLibrary(playlists, liked)
+                    saveLibrary(playlists, liked, dislikedIds)
                 } catch (_: Exception) {}
             }
 
@@ -205,13 +240,23 @@ class DesktopDatabase private constructor() {
         }
     }
 
-    fun saveLibrary(playlists: List<DesktopPlaylist>, likedSongs: List<TrackItem>) {
+    fun saveLibrary(
+        playlists: List<DesktopPlaylist>,
+        likedSongs: List<TrackItem>,
+        dislikedVideoIds: Set<String> = _library.value.dislikedVideoIds
+    ) {
         val lastSynced = System.currentTimeMillis()
-        val newLib = DesktopLibrary(playlists = playlists, likedSongs = likedSongs, lastSyncedAt = lastSynced)
+        val newLib = DesktopLibrary(
+            playlists = playlists,
+            likedSongs = likedSongs,
+            lastSyncedAt = lastSynced,
+            dislikedVideoIds = dislikedVideoIds
+        )
 
         try {
             val root = JSONObject().apply {
                 put("last_synced_at", lastSynced)
+                put("disliked_video_ids", JSONArray(dislikedVideoIds.toList()))
 
                 val pArray = JSONArray()
                 for (p in playlists) {
@@ -363,6 +408,54 @@ class DesktopDatabase private constructor() {
         }
     }
 
+    fun upsertImportedPlaylist(
+        id: String,
+        name: String,
+        description: String?,
+        tracks: List<TrackItem>,
+        coverUrl: String?
+    ): DesktopPlaylist {
+        val current = _library.value.playlists.toMutableList()
+        val existingIdx = current.indexOfFirst { it.id == id }
+        val resolvedCover = coverUrl?.takeIf { it.isNotBlank() } ?: tracks.firstOrNull()?.artworkUrl
+        val playlist = DesktopPlaylist(
+            id = id,
+            name = TextSanitizer.fixMojibake(name).ifBlank { "Imported Playlist" },
+            description = description?.let { TextSanitizer.fixMojibake(it) },
+            trackCount = tracks.size,
+            coverUrl = resolvedCover,
+            tracks = tracks
+        )
+        if (existingIdx != -1) {
+            current[existingIdx] = playlist
+        } else {
+            current.add(0, playlist)
+        }
+        saveLibrary(current, _library.value.likedSongs)
+        return playlist
+    }
+
+    fun isDisliked(trackIdOrVideoId: String): Boolean {
+        val key = trackIdOrVideoId.removePrefix("youtube:")
+        return _library.value.dislikedVideoIds.contains(key) ||
+            _library.value.dislikedVideoIds.contains(trackIdOrVideoId)
+    }
+
+    fun toggleDislike(track: TrackItem): Boolean {
+        val key = track.videoId.ifBlank { track.id.removePrefix("youtube:") }
+        if (key.isBlank()) return false
+        val updated = _library.value.dislikedVideoIds.toMutableSet()
+        val nowDisliked = if (updated.contains(key)) {
+            updated.remove(key)
+            false
+        } else {
+            updated.add(key)
+            true
+        }
+        saveLibrary(_library.value.playlists, _library.value.likedSongs, updated)
+        return nowDisliked
+    }
+
     fun importMobileBackupJson(jsonString: String): Boolean {
         try {
             val root = JSONObject(jsonString)
@@ -437,5 +530,48 @@ class DesktopDatabase private constructor() {
             println("[DesktopDatabase] Failed to import mobile backup: ${e.message}")
         }
         return false
+    }
+}
+
+enum class DesktopPlaylistSortMode(val label: String) {
+    ORIGINAL("Original"),
+    TITLE("Title"),
+    ARTIST("Artist"),
+    DURATION("Duration")
+}
+
+object DesktopPlaylistHelper {
+    fun sortAndFilterTracks(
+        tracks: List<TrackItem>,
+        filterQuery: String = "",
+        sortMode: DesktopPlaylistSortMode = DesktopPlaylistSortMode.ORIGINAL,
+        ascending: Boolean = true,
+        hideDislikedAndAi: Boolean = false,
+        dislikedVideoIds: Set<String> = emptySet()
+    ): List<TrackItem> {
+        val q = filterQuery.trim().lowercase()
+        val filtered = tracks.filter { track ->
+            val vid = track.videoId.ifBlank { track.id.removePrefix("youtube:") }
+            if (hideDislikedAndAi) {
+                if (dislikedVideoIds.contains(vid) || dislikedVideoIds.contains(track.id)) return@filter false
+                if (DesktopAiContentFilter.isAiOrSlopTrack(track)) return@filter false
+            }
+            if (q.isNotEmpty()) {
+                track.title.lowercase().contains(q) ||
+                    track.artist.lowercase().contains(q) ||
+                    (track.album?.lowercase()?.contains(q) == true)
+            } else {
+                true
+            }
+        }
+
+        val sorted = when (sortMode) {
+            DesktopPlaylistSortMode.ORIGINAL -> if (ascending) filtered else filtered.reversed()
+            DesktopPlaylistSortMode.TITLE -> filtered.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+            DesktopPlaylistSortMode.ARTIST -> filtered.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.artist })
+            DesktopPlaylistSortMode.DURATION -> filtered.sortedBy { it.durationSeconds }
+        }
+
+        return if (sortMode == DesktopPlaylistSortMode.ORIGINAL || ascending) sorted else sorted.reversed()
     }
 }

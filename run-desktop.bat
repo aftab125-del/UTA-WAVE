@@ -10,7 +10,7 @@ echo.
 set "REPO_DIR=%~dp0"
 cd /d "%REPO_DIR%"
 
-set "JAR_PATH=%REPO_DIR%desktopApp\build\compose\jars\UTA-wave-windows-x64-1.0.0.jar"
+set "JAR_PATH=%REPO_DIR%desktopApp\build\compose\jars\UTA-wave-windows-x64-1.2.5.jar"
 
 if "%1"=="--dev" goto RUN_GRADLE
 if "%1"=="--build" goto BUILD_JAR

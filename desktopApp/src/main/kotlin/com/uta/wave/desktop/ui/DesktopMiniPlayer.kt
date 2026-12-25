@@ -37,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
@@ -50,6 +51,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.uta.wave.audio.UnifiedPlaybackState
+import com.uta.wave.desktop.data.DesktopPreferences
 
 /**
  * Authentic UTA-WAVE Liquid Glass Floating MiniPlayer for Windows Desktop.
@@ -87,6 +90,7 @@ fun DesktopMiniPlayer(
     onPrevious: () -> Unit,
     onExpand: () -> Unit,
     onOpenQueue: () -> Unit = {},
+    onOpenAudioLab: () -> Unit = {},
     onVolumeChange: (Float) -> Unit,
     onSeekTo: (Long) -> Unit = {},
     backdrop: DesktopBackdrop? = null,
@@ -98,21 +102,24 @@ fun DesktopMiniPlayer(
 
     val interactionSource = remember { MutableInteractionSource() }
     val isCapsuleHovered by interactionSource.collectIsHoveredAsState()
+    val desktopSettings by remember { DesktopPreferences.getInstance().settings }.collectAsState()
     var showVolumeSlider by remember { mutableStateOf(false) }
 
-    // Vinyl Disc 360-degree rotation animation
-    val infiniteTransition = rememberInfiniteTransition(label = "VinylDiscTransition")
-    val rotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 8000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "VinylDiscRotation"
-    )
-
-    val currentRotation = if (playbackState.isPlaying) rotation else 0f
+    // Vinyl Disc 360-degree rotation animation (disabled when reducedMotion or paused)
+    val shouldAnimateVinyl = playbackState.isPlaying && !desktopSettings.reducedMotion
+    val currentRotation = if (shouldAnimateVinyl) {
+        val infiniteTransition = rememberInfiniteTransition(label = "VinylDiscTransition")
+        val rotation by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 8000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "VinylDiscRotation"
+        )
+        rotation
+    } else 0f
 
     // Micro-progress fraction
     val progress = if (playbackState.durationMs > 0) {
@@ -160,8 +167,8 @@ fun DesktopMiniPlayer(
                             width = 1.25.dp,
                             brush = Brush.linearGradient(
                                 listOf(
-                                    Color.White.copy(alpha = 0.5f),
-                                    Color(0xFF8B5CF6).copy(alpha = 0.6f),
+                                    Color.White.copy(alpha = 0.55f),
+                                    UtaDesktopColors.Secondary.copy(alpha = 0.6f),
                                     Color.White.copy(alpha = 0.2f)
                                 )
                             ),
@@ -183,13 +190,13 @@ fun DesktopMiniPlayer(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(Color(0xFF1E1728)),
+                                .background(UtaDesktopColors.SurfaceElevated),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 Icons.Filled.MusicNote,
                                 contentDescription = null,
-                                tint = Color(0xFFC084FC),
+                                tint = UtaDesktopColors.Primary,
                                 modifier = Modifier.size(24.dp)
                             )
                         }
@@ -200,8 +207,8 @@ fun DesktopMiniPlayer(
                         modifier = Modifier
                             .size(10.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF120E19))
-                            .border(1.dp, Color(0xFF8B5CF6), CircleShape),
+                            .background(UtaDesktopColors.Background)
+                            .border(1.dp, Color.White.copy(alpha = 0.65f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Box(
@@ -231,8 +238,8 @@ fun DesktopMiniPlayer(
                     Spacer(modifier = Modifier.height(2.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = playbackState.artist.ifBlank { "UTA-WAVE Desktop" },
-                            color = Color(0xFFC084FC),
+                            text = playbackState.artist.ifBlank { "UTA-wave Desktop" },
+                            color = UtaDesktopColors.Secondary,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
@@ -240,18 +247,24 @@ fun DesktopMiniPlayer(
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        // Mobile parity HQ Audio pill badge
+                        // Live Stream Codec / Status Pill
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(4.dp))
-                                .background(Color(0xFF8B5CF6).copy(alpha = 0.22f))
-                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
                         ) {
                             Text(
-                                text = if (playbackState.isLoading) "BUFFERING" else "HQ AUDIO",
+                                text = when {
+                                    playbackState.isLoading -> "BUFFERING"
+                                    playbackState.codecLabel.isNotBlank() && playbackState.bitrateKbps > 0 ->
+                                        "${playbackState.codecLabel.uppercase()} ${playbackState.bitrateKbps}K"
+                                    playbackState.codecLabel.isNotBlank() -> playbackState.codecLabel.uppercase()
+                                    else -> "AUDIO"
+                                },
                                 fontSize = 8.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (playbackState.isLoading) Color(0xFFFBBF24) else Color(0xFFC084FC)
+                                color = if (playbackState.isLoading) Color(0xFFFBBF24) else UtaDesktopColors.Primary
                             )
                         }
                     }
@@ -323,6 +336,20 @@ fun DesktopMiniPlayer(
                         )
                     }
 
+                    // Audio Lab & Equalizer Quick Button
+                    val isEqOrSpeedActive = desktopSettings.eqEnabled || kotlin.math.abs(desktopSettings.playbackSpeed - 1.0f) > 0.01f
+                    IconButton(
+                        onClick = onOpenAudioLab,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Equalizer,
+                            contentDescription = "Equalizer & Audio Lab",
+                            tint = if (isEqOrSpeedActive) UtaDesktopColors.Primary else Color.White.copy(alpha = 0.72f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
                     // Volume Popover Toggle (Desktop Ergonomics)
                     Box(contentAlignment = Alignment.Center) {
                         IconButton(
@@ -336,7 +363,7 @@ fun DesktopMiniPlayer(
                                     Icons.AutoMirrored.Filled.VolumeUp
                                 },
                                 contentDescription = "Volume",
-                                tint = if (showVolumeSlider) Color(0xFFC084FC) else Color.White.copy(alpha = 0.75f),
+                                tint = if (showVolumeSlider) UtaDesktopColors.Primary else Color.White.copy(alpha = 0.75f),
                                 modifier = Modifier.size(19.dp)
                             )
                         }
@@ -350,7 +377,7 @@ fun DesktopMiniPlayer(
                                     .width(120.dp)
                                     .height(34.dp)
                                     .clip(RoundedCornerShape(17.dp))
-                                    .background(Color(0xFF13111C).copy(alpha = 0.95f))
+                                    .background(UtaDesktopColors.SurfaceElevated.copy(alpha = 0.96f))
                                     .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(17.dp))
                                     .padding(horizontal = 8.dp),
                                 contentAlignment = Alignment.Center
@@ -359,8 +386,8 @@ fun DesktopMiniPlayer(
                                     value = playbackState.volume,
                                     onValueChange = onVolumeChange,
                                     colors = SliderDefaults.colors(
-                                        thumbColor = Color(0xFF8B5CF6),
-                                        activeTrackColor = Color(0xFF8B5CF6),
+                                        thumbColor = UtaDesktopColors.Primary,
+                                        activeTrackColor = UtaDesktopColors.Primary,
                                         inactiveTrackColor = Color.White.copy(alpha = 0.2f)
                                     )
                                 )
@@ -467,20 +494,12 @@ fun DesktopMiniPlayer(
                         .height(barHeight)
                         .background(Color.White.copy(alpha = if (isTimelineHovered || isScrubbingMini) 0.16f else 0.08f))
                 ) {
-                    // Active Progress Fill
+                    // Active Progress Fill (Monochrome silver gradient)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(fraction = effectiveProgress)
                             .height(barHeight)
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(
-                                        Color(0xFF8B5CF6), // Electric Violet
-                                        Color(0xFFEC4899), // Blush Pink
-                                        Color(0xFF38BDF8)  // Sky Cyan
-                                    )
-                                )
-                            )
+                            .background(UtaDesktopColors.MonoProgressBrush)
                     )
                 }
 
@@ -498,7 +517,7 @@ fun DesktopMiniPlayer(
                                 .size(10.dp)
                                 .clip(CircleShape)
                                 .background(Color.White)
-                                .border(1.5.dp, Color(0xFFC084FC), CircleShape)
+                                .border(1.5.dp, UtaDesktopColors.Secondary, CircleShape)
                         )
                     }
                 }

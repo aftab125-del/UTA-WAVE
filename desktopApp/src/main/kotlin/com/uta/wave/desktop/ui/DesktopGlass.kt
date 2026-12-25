@@ -103,13 +103,13 @@ fun Modifier.desktopLiquidGlass(
     backdrop: DesktopBackdrop? = null,
     shape: CornerBasedShape = RoundedCornerShape(percent = 50),
     blurRadius: Float = 32f,
-    surfaceTint: Color = Color(0x38120A1E),   // Deep translucent amethyst glass
-    frostSheen: Color = Color.White.copy(alpha = 0.06f),
+    surfaceTint: Color = UtaDesktopColors.GlassSurfaceTint,
+    frostSheen: Color = Color.White.copy(alpha = 0.08f),
     borderBrush: Brush = GlassSpecularBorderBrush,
     borderWidth: Dp = 1.dp,
     elevation: Dp = 22.dp,
-    spotShadowColor: Color = Color.Black.copy(alpha = 0.65f),
-    ambientShadowColor: Color = Color(0x408B5CF6) // Ethereal purple aura
+    spotShadowColor: Color = Color.Black.copy(alpha = 0.72f),
+    ambientShadowColor: Color = Color.Black.copy(alpha = 0.50f)
 ): Modifier {
     val glassLayer = rememberGraphicsLayer()
     var elementCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -152,23 +152,26 @@ fun Modifier.desktopLiquidGlass(
                 }
                 drawLayer(glassLayer)
             } else {
-                // Fallback translucent glass gradient if backdrop not yet attached
+                // Fallback crystal translucent glass gradient if backdrop not yet attached
                 drawRect(
                     brush = Brush.verticalGradient(
-                        listOf(Color(0xD9221832), Color(0xBF140D20))
+                        listOf(
+                            UtaDesktopColors.GlassFallbackTop,
+                            UtaDesktopColors.GlassFallbackBottom
+                        )
                     )
                 )
             }
 
-            // Surface Glass Tint (Translucent amethyst)
+            // Surface Glass Tint (Clear obsidian veil)
             drawRect(color = surfaceTint)
 
-            // Frosted Sheen (Top-to-bottom light sheen)
+            // Frosted Sheen (Top-to-bottom crystal specular light sheen)
             drawRect(
                 brush = Brush.verticalGradient(
                     listOf(
-                        Color.White.copy(alpha = 0.12f),
-                        Color.White.copy(alpha = 0.02f),
+                        Color.White.copy(alpha = 0.16f),
+                        frostSheen,
                         Color.Transparent
                     )
                 )

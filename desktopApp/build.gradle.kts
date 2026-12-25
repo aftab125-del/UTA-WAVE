@@ -23,6 +23,11 @@ dependencies {
     implementation("org.openjfx:javafx-base:21.0.2:win")
     implementation("org.openjfx:javafx-graphics:21.0.2:win")
     implementation("org.openjfx:javafx-media:21.0.2:win")
+
+    implementation("net.java.dev.jna:jna:5.14.0")
+    implementation("net.java.dev.jna:jna-platform:5.14.0")
+
+    testImplementation("junit:junit:4.13.2")
 }
 
 compose.desktop {
@@ -33,7 +38,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
             packageName = "UTA-wave"
-            packageVersion = "1.0.0"
+            packageVersion = "1.2.5"
             description = "UTA-WAVE - A Universe of Music (Windows Desktop Client)"
             copyright = "© 2026 UTA-VERSE. All rights reserved."
             vendor = "UTA-VERSE"

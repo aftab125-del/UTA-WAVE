@@ -29,11 +29,11 @@ data class AlbumArtPalette(
 ) {
     companion object {
         val Default = AlbumArtPalette(
-            dominantColor = Color(0xFF161922),
-            accentColor = Color(0xFF8A84A3),
-            secondaryColor = Color(0xFF6B6584),
-            glowColor = Color(0x338A84A3),
-            onAccentTextColor = Color.White
+            dominantColor = UtaDesktopColors.SurfaceElevated,
+            accentColor = UtaDesktopColors.Primary,
+            secondaryColor = UtaDesktopColors.Secondary,
+            glowColor = Color.White.copy(alpha = 0.18f),
+            onAccentTextColor = UtaDesktopColors.OnPrimary
         )
     }
 }
@@ -80,9 +80,9 @@ private fun extractPaletteFromUrl(url: String): AlbumArtPalette {
         val stepY = max(1, height / 24)
 
         var bestVibrantScore = -1f
-        var bestVibrantR = 138
-        var bestVibrantG = 132
-        var bestVibrantB = 163
+        var bestVibrantR = 242
+        var bestVibrantG = 242
+        var bestVibrantB = 242
 
         var totalR = 0L
         var totalG = 0L

@@ -31,10 +31,15 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -68,14 +73,14 @@ import com.uta.wave.desktop.data.DesktopLibrary
 import com.uta.wave.desktop.data.DesktopMusicService
 import kotlinx.coroutines.launch
 
-// Color Tokens matching mobile theme
-private val CardBorderColor = Color(0xFF262035)
-private val CardSurfaceColor = Color(0xFF140F1E)
-private val ElectricViolet = Color(0xFF8B5CF6)
-private val SoftViolet = Color(0xFFC084FC)
-private val TextPrimary = Color(0xFFF3F4F6)
-private val TextSecondary = Color(0xFF9CA3AF)
-private val TextMuted = Color(0xFF6B7280)
+// Permanent Dark OLED Monochromatic Color Tokens matching APK Theme.kt
+private val CardBorderColor = UtaDesktopColors.Border
+private val CardSurfaceColor = UtaDesktopColors.Surface
+private val ElectricViolet = UtaDesktopColors.Primary
+private val SoftViolet = UtaDesktopColors.Secondary
+private val TextPrimary = UtaDesktopColors.TextPrimary
+private val TextSecondary = UtaDesktopColors.TextSecondary
+private val TextMuted = UtaDesktopColors.TextMuted
 
 /**
  * Authentic UTA-WAVE Home Screen for Windows Desktop.
@@ -96,9 +101,14 @@ fun DesktopHomeScreen(
     library: DesktopLibrary,
     userProfile: DesktopUserProfile,
     currentTrackId: String?,
+    totalListeningMinutes: Long = 0L,
     onPlayTrack: (TrackItem, List<TrackItem>) -> Unit,
     onNavigateToLibrary: () -> Unit = {},
     onNavigateToSearch: () -> Unit = {},
+    onOpenWrapped: () -> Unit = {},
+    onOpenUptime: () -> Unit = {},
+    onOpenSpotifyImport: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     onMoreClick: ((TrackItem) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -174,6 +184,136 @@ fun DesktopHomeScreen(
         contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 96.dp)
     ) {
         // -------------------------------------------------------------
+        // 0. FLOATING LIQUID GLASS HOME CAPSULE HEADER
+        // -------------------------------------------------------------
+        item {
+            Surface(
+                shape = CircleShape,
+                color = Color.Transparent,
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 16.dp)
+                    .shadow(14.dp, CircleShape, ambientColor = Color.Black, spotColor = Color.Black)
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                Color(0xFF0A0A0A).copy(alpha = 0.88f),
+                                Color(0xFF141414).copy(alpha = 0.80f),
+                                Color(0xFF0A0A0A).copy(alpha = 0.88f)
+                            )
+                        ),
+                        CircleShape
+                    )
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.02f))
+                        ),
+                        CircleShape
+                    )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(onClick = onOpenWrapped)
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .padding(end = 10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(UtaDesktopColors.SurfaceHigh)
+                                .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (!userProfile.avatarUrl.isNullOrBlank()) {
+                                DesktopNetworkImage(url = userProfile.avatarUrl, contentDescription = userProfile.name, modifier = Modifier.fillMaxSize())
+                            } else {
+                                Icon(Icons.Default.AccountCircle, contentDescription = null, tint = UtaDesktopColors.Primary, modifier = Modifier.size(24.dp))
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text("UTA-wave", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = UtaDesktopColors.TextPrimary)
+                            Text(
+                                text = if (userProfile.isLoggedIn && userProfile.name.isNotBlank()) userProfile.name else "Dark OLED Studio",
+                                fontSize = 11.sp,
+                                color = UtaDesktopColors.TextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.White.copy(alpha = 0.08f),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                            modifier = Modifier
+                                .clickable(onClick = onOpenWrapped)
+                                .pointerHoverIcon(PointerIcon.Hand)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Timeline, contentDescription = "Time Listened", tint = UtaDesktopColors.Primary, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                val formattedTime = if (totalListeningMinutes >= 60) {
+                                    "${totalListeningMinutes / 60}h ${totalListeningMinutes % 60}m"
+                                } else {
+                                    "${totalListeningMinutes}m"
+                                }
+                                Text(formattedTime, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = UtaDesktopColors.TextPrimary)
+                            }
+                        }
+
+                        IconButton(
+                            onClick = onOpenWrapped,
+                            modifier = Modifier.size(34.dp).pointerHoverIcon(PointerIcon.Hand)
+                        ) {
+                            Icon(Icons.Default.History, contentDescription = "Listening Stats & History", tint = UtaDesktopColors.TextPrimary, modifier = Modifier.size(18.dp))
+                        }
+
+                        IconButton(
+                            onClick = onOpenUptime,
+                            modifier = Modifier.size(34.dp).pointerHoverIcon(PointerIcon.Hand)
+                        ) {
+                            Icon(Icons.Default.NetworkCheck, contentDescription = "Service Uptime", tint = UtaDesktopColors.TextPrimary, modifier = Modifier.size(18.dp))
+                        }
+
+                        IconButton(
+                            onClick = onOpenSpotifyImport,
+                            modifier = Modifier.size(34.dp).pointerHoverIcon(PointerIcon.Hand)
+                        ) {
+                            Icon(Icons.Default.Sync, contentDescription = "Spotify Playlist Sync", tint = UtaDesktopColors.TextPrimary, modifier = Modifier.size(18.dp))
+                        }
+
+                        IconButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.size(34.dp).pointerHoverIcon(PointerIcon.Hand)
+                        ) {
+                            Icon(Icons.Default.Settings, contentDescription = "Settings", tint = UtaDesktopColors.TextPrimary, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+        }
+
+        // -------------------------------------------------------------
         // 1. MOOD & VIBE FILTER CHIPS ROW
         // -------------------------------------------------------------
         item {
@@ -185,10 +325,10 @@ fun DesktopHomeScreen(
                 items(moods) { mood ->
                     val isMoodActive = selectedMood == mood
                     val chipBg by animateColorAsState(
-                        if (isMoodActive) ElectricViolet else Color(0xFF1E1728)
+                        if (isMoodActive) ElectricViolet else UtaDesktopColors.SurfaceHigh
                     )
                     val chipText by animateColorAsState(
-                        if (isMoodActive) Color.White else TextPrimary
+                        if (isMoodActive) UtaDesktopColors.OnPrimary else TextPrimary
                     )
 
                     Box(
@@ -348,7 +488,7 @@ fun DesktopHomeScreen(
                                     Box(
                                         modifier = Modifier
                                             .size(48.dp)
-                                            .shadow(10.dp, CircleShape, spotColor = ElectricViolet)
+                                            .shadow(10.dp, CircleShape, spotColor = Color.Black)
                                             .clip(CircleShape)
                                             .background(ElectricViolet),
                                         contentAlignment = Alignment.Center
@@ -356,7 +496,7 @@ fun DesktopHomeScreen(
                                         Icon(
                                             imageVector = Icons.Default.PlayArrow,
                                             contentDescription = "Play",
-                                            tint = Color.White,
+                                            tint = UtaDesktopColors.OnPrimary,
                                             modifier = Modifier.size(26.dp)
                                         )
                                     }
@@ -656,7 +796,7 @@ fun DesktopHomeScreen(
                             PlaylistGradientCard(
                                 title = "UTA-wave Favorites",
                                 subtitle = "${library.likedSongs.size} custom tracks",
-                                gradient = listOf(ElectricViolet, Color(0xFF4361EE)),
+                                gradient = listOf(Color(0xFF262626), Color(0xFF0A0A0A)),
                                 icon = Icons.Default.Star,
                                 onClick = {
                                     if (library.likedSongs.isNotEmpty()) {

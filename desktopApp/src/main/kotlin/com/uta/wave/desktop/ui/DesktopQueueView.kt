@@ -72,6 +72,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -93,6 +94,7 @@ import androidx.compose.ui.window.Dialog
 import com.uta.wave.core.model.TrackItem
 import com.uta.wave.desktop.data.DesktopDatabase
 import com.uta.wave.desktop.data.DesktopMusicService
+import com.uta.wave.desktop.data.DesktopPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -113,39 +115,49 @@ enum class DesktopRepeatMode(val label: String) {
 fun DesktopJumpingEqualizer(
     isPlaying: Boolean,
     modifier: Modifier = Modifier,
-    color: Color = Color(0xFFC084FC)
+    color: Color = UtaDesktopColors.Primary
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "desktop_equalizer")
+    val desktopSettings by remember { DesktopPreferences.getInstance().settings }.collectAsState()
+    val animateBars = isPlaying && !desktopSettings.reducedMotion
 
-    val h1 by infiniteTransition.animateFloat(
-        initialValue = 4f,
-        targetValue = 18f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(240, easing = LinearEasing),
-            repeatMode = AnimRepeatMode.Reverse
-        ),
-        label = "h1"
-    )
-
-    val h2 by infiniteTransition.animateFloat(
-        initialValue = 16f,
-        targetValue = 6f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(310, easing = LinearEasing),
-            repeatMode = AnimRepeatMode.Reverse
-        ),
-        label = "h2"
-    )
-
-    val h3 by infiniteTransition.animateFloat(
-        initialValue = 8f,
-        targetValue = 20f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(190, easing = LinearEasing),
-            repeatMode = AnimRepeatMode.Reverse
-        ),
-        label = "h3"
-    )
+    val h1: Float
+    val h2: Float
+    val h3: Float
+    if (animateBars) {
+        val infiniteTransition = rememberInfiniteTransition(label = "desktop_equalizer")
+        val a1 by infiniteTransition.animateFloat(
+            initialValue = 4f,
+            targetValue = 18f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(240, easing = LinearEasing),
+                repeatMode = AnimRepeatMode.Reverse
+            ),
+            label = "h1"
+        )
+        val a2 by infiniteTransition.animateFloat(
+            initialValue = 16f,
+            targetValue = 6f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(310, easing = LinearEasing),
+                repeatMode = AnimRepeatMode.Reverse
+            ),
+            label = "h2"
+        )
+        val a3 by infiniteTransition.animateFloat(
+            initialValue = 8f,
+            targetValue = 20f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(190, easing = LinearEasing),
+                repeatMode = AnimRepeatMode.Reverse
+            ),
+            label = "h3"
+        )
+        h1 = a1; h2 = a2; h3 = a3
+    } else if (isPlaying) {
+        h1 = 10f; h2 = 16f; h3 = 12f
+    } else {
+        h1 = 4f; h2 = 8f; h3 = 6f
+    }
 
     Row(
         modifier = modifier.height(18.dp),
@@ -155,19 +167,19 @@ fun DesktopJumpingEqualizer(
         Box(
             modifier = Modifier
                 .width(2.5.dp)
-                .height(if (isPlaying) h1.dp else 4.dp)
+                .height(h1.dp)
                 .background(color, RoundedCornerShape(2.dp))
         )
         Box(
             modifier = Modifier
                 .width(2.5.dp)
-                .height(if (isPlaying) h2.dp else 8.dp)
+                .height(h2.dp)
                 .background(color, RoundedCornerShape(2.dp))
         )
         Box(
             modifier = Modifier
                 .width(2.5.dp)
-                .height(if (isPlaying) h3.dp else 6.dp)
+                .height(h3.dp)
                 .background(color, RoundedCornerShape(2.dp))
         )
     }
@@ -218,19 +230,19 @@ fun DesktopQueueView(
     var automixTracks by remember { mutableStateOf<List<TrackItem>>(emptyList()) }
     var isLoadingAutomix by remember { mutableStateOf(false) }
     var isAutomixExpanded by remember { mutableStateOf(false) }
+    var showRelatedTab by remember { mutableStateOf(false) }
 
-    // Load dynamic Automix recommendations whenever current track changes
+    // Load dynamic watch recommendations whenever current track changes
     LaunchedEffect(currentTrack?.videoId) {
         val vid = currentTrack?.videoId ?: return@LaunchedEffect
         isLoadingAutomix = true
         try {
             val songs = withContext(Dispatchers.IO) {
-                musicService.getTrending().filter { it.videoId != vid }.take(6)
+                musicService.getWatchRelated(vid, currentTrack.title, currentTrack.artist).take(18)
             }
             val existingIds = queue.map { it.videoId }.toSet()
             automixTracks = songs.filter { it.videoId !in existingIds }
-        } catch (e: Exception) {
-            // ignore
+        } catch (_: Exception) {
         } finally {
             isLoadingAutomix = false
         }
@@ -259,7 +271,7 @@ fun DesktopQueueView(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp)),
-                color = Color(0xFF1E1624).copy(alpha = 0.85f),
+                color = UtaDesktopColors.SurfaceElevated.copy(alpha = 0.9f),
                 border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
             ) {
                 Row(
@@ -273,7 +285,7 @@ fun DesktopQueueView(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF131018))
+                            .background(UtaDesktopColors.SurfaceHigh)
                     ) {
                         DesktopNetworkImage(
                             url = currentTrack.artworkUrl,
@@ -301,7 +313,7 @@ fun DesktopQueueView(
                                 text = "NOW PLAYING",
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFFC084FC),
+                                color = UtaDesktopColors.Secondary,
                                 letterSpacing = 1.sp
                             )
                         }
@@ -334,7 +346,7 @@ fun DesktopQueueView(
                             Icon(
                                 imageVector = if (isCurrentFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                                 contentDescription = "Favorite",
-                                tint = if (isCurrentFav) Color(0xFFEC4899) else Color.White.copy(alpha = 0.65f),
+                                tint = if (isCurrentFav) Color.White else Color.White.copy(alpha = 0.65f),
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -386,10 +398,10 @@ fun DesktopQueueView(
                     .weight(1f)
                     .height(36.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(if (isShuffle) Color(0xFF8B5CF6).copy(alpha = 0.25f) else Color(0xFF1E1726))
+                    .background(if (isShuffle) Color.White.copy(alpha = 0.16f) else UtaDesktopColors.SurfaceHigh)
                     .border(
                         1.dp,
-                        if (isShuffle) Color(0xFF8B5CF6) else Color.White.copy(alpha = 0.12f),
+                        if (isShuffle) UtaDesktopColors.Primary else Color.White.copy(alpha = 0.12f),
                         RoundedCornerShape(10.dp)
                     )
                     .clickable(onClick = onToggleShuffle)
@@ -400,7 +412,7 @@ fun DesktopQueueView(
                     Icon(
                         imageVector = Icons.Default.Shuffle,
                         contentDescription = "Shuffle",
-                        tint = if (isShuffle) Color(0xFFC084FC) else Color.White.copy(alpha = 0.8f),
+                        tint = if (isShuffle) Color.White else Color.White.copy(alpha = 0.72f),
                         modifier = Modifier.size(15.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -408,7 +420,7 @@ fun DesktopQueueView(
                         text = "Shuffle",
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (isShuffle) Color(0xFFC084FC) else Color.White.copy(alpha = 0.8f)
+                        color = if (isShuffle) Color.White else Color.White.copy(alpha = 0.72f)
                     )
                 }
             }
@@ -419,10 +431,10 @@ fun DesktopQueueView(
                     .weight(1f)
                     .height(36.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(if (repeatMode != DesktopRepeatMode.OFF) Color(0xFF8B5CF6).copy(alpha = 0.25f) else Color(0xFF1E1726))
+                    .background(if (repeatMode != DesktopRepeatMode.OFF) Color.White.copy(alpha = 0.16f) else UtaDesktopColors.SurfaceHigh)
                     .border(
                         1.dp,
-                        if (repeatMode != DesktopRepeatMode.OFF) Color(0xFF8B5CF6) else Color.White.copy(alpha = 0.12f),
+                        if (repeatMode != DesktopRepeatMode.OFF) UtaDesktopColors.Primary else Color.White.copy(alpha = 0.12f),
                         RoundedCornerShape(10.dp)
                     )
                     .clickable(onClick = onToggleRepeat)
@@ -433,7 +445,7 @@ fun DesktopQueueView(
                     Icon(
                         imageVector = if (repeatMode == DesktopRepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
                         contentDescription = "Repeat Mode",
-                        tint = if (repeatMode != DesktopRepeatMode.OFF) Color(0xFFC084FC) else Color.White.copy(alpha = 0.8f),
+                        tint = if (repeatMode != DesktopRepeatMode.OFF) Color.White else Color.White.copy(alpha = 0.72f),
                         modifier = Modifier.size(15.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -441,7 +453,7 @@ fun DesktopQueueView(
                         text = repeatMode.label,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (repeatMode != DesktopRepeatMode.OFF) Color(0xFFC084FC) else Color.White.copy(alpha = 0.8f)
+                        color = if (repeatMode != DesktopRepeatMode.OFF) Color.White else Color.White.copy(alpha = 0.72f)
                     )
                 }
             }
@@ -452,7 +464,7 @@ fun DesktopQueueView(
                     .weight(1.1f)
                     .height(36.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF1E1726))
+                    .background(UtaDesktopColors.SurfaceHigh)
                     .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
                     .clickable { showSavePlaylistModal = true }
                     .pointerHoverIcon(PointerIcon.Hand),
@@ -481,7 +493,7 @@ fun DesktopQueueView(
                     .weight(0.9f)
                     .height(36.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF1E1726))
+                    .background(UtaDesktopColors.SurfaceHigh)
                     .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
                     .clickable(onClick = onClearQueue)
                     .pointerHoverIcon(PointerIcon.Hand),
@@ -516,8 +528,8 @@ fun DesktopQueueView(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp)),
-                color = Color(0xFF241829),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF8B5CF6).copy(alpha = 0.5f))
+                color = UtaDesktopColors.SurfaceHigh,
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.35f))
             ) {
                 Row(
                     modifier = Modifier
@@ -560,7 +572,7 @@ fun DesktopQueueView(
                             Text(
                                 text = if (selectedIds.size == queue.size) "Deselect All" else "Select All",
                                 fontSize = 11.5.sp,
-                                color = Color(0xFFC084FC)
+                                color = UtaDesktopColors.Primary
                             )
                         }
 
@@ -586,36 +598,49 @@ fun DesktopQueueView(
                 }
             }
         } else {
-            // Normal Header: Title & Total Remaining Time
+            // Normal Header: Up Next | Related Switcher + Total Remaining Time
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = "Continue Playing",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                    Text(
-                        text = "Next in Queue",
-                        fontSize = 11.sp,
-                        color = Color.White.copy(alpha = 0.5f)
-                    )
+                Surface(
+                    shape = RoundedCornerShape(percent = 50),
+                    color = UtaDesktopColors.Surface,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, UtaDesktopColors.Border)
+                ) {
+                    Row(modifier = Modifier.padding(3.dp)) {
+                        listOf(false to "Up Next", true to "Related").forEach { (isRel, label) ->
+                            val sel = showRelatedTab == isRel
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(percent = 50))
+                                    .background(if (sel) Color.White.copy(alpha = 0.16f) else Color.Transparent)
+                                    .clickable { showRelatedTab = isRel }
+                                    .pointerHoverIcon(PointerIcon.Hand)
+                                    .padding(horizontal = 12.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (sel) Color.White else Color.White.copy(alpha = 0.6f)
+                                )
+                            }
+                        }
+                    }
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(horizontalAlignment = Alignment.End) {
                         Text(
-                            text = "${queue.size} songs",
+                            text = if (showRelatedTab) "${automixTracks.size} related" else "${queue.size} songs",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White
                         )
                         Text(
-                            text = formatQueueRemainingTime(remainingDurationSeconds),
+                            text = if (showRelatedTab) "Auto-station" else formatQueueRemainingTime(remainingDurationSeconds),
                             fontSize = 11.sp,
                             color = Color.White.copy(alpha = 0.5f)
                         )
@@ -628,7 +653,7 @@ fun DesktopQueueView(
                         modifier = Modifier
                             .size(30.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF221727))
+                            .background(UtaDesktopColors.SurfaceHigh)
                             .pointerHoverIcon(PointerIcon.Hand)
                     ) {
                         Icon(
@@ -650,7 +675,66 @@ fun DesktopQueueView(
         var draggingIndex by remember { mutableStateOf<Int?>(null) }
         var dragOffsetY by remember { mutableStateOf(0f) }
 
-        if (queue.isEmpty()) {
+        if (showRelatedTab && !inSelectMode) {
+            if (isLoadingAutomix) {
+                Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = UtaDesktopColors.Primary, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+                }
+            } else if (automixTracks.isEmpty()) {
+                Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    Text("No related recommendations found.", fontSize = 13.sp, color = Color.White.copy(alpha = 0.5f))
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    contentPadding = PaddingValues(bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    itemsIndexed(automixTracks) { _, relTrack ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)),
+                            color = UtaDesktopColors.SurfaceElevated,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(UtaDesktopColors.SurfaceHigh),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    DesktopNetworkImage(url = relTrack.artworkUrl, contentDescription = relTrack.title, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(relTrack.title, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(relTrack.artist, fontSize = 11.sp, color = Color.White.copy(alpha = 0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                IconButton(
+                                    onClick = {
+                                        onInsertTrackNext(relTrack)
+                                        automixTracks = automixTracks.filter { it.videoId != relTrack.videoId }
+                                    },
+                                    modifier = Modifier.size(28.dp).pointerHoverIcon(PointerIcon.Hand)
+                                ) {
+                                    Icon(Icons.AutoMirrored.Filled.PlaylistPlay, contentDescription = "Play Next", tint = UtaDesktopColors.Primary, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(
+                                    onClick = {
+                                        onAddToQueue(relTrack)
+                                        automixTracks = automixTracks.filter { it.videoId != relTrack.videoId }
+                                    },
+                                    modifier = Modifier.size(28.dp).pointerHoverIcon(PointerIcon.Hand)
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = "Add to Queue", tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (queue.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -687,10 +771,10 @@ fun DesktopQueueView(
                                 scaleY = if (isDraggingThis) 1.02f else 1f
                             }
                             .clip(RoundedCornerShape(10.dp)),
-                        color = if (isDraggingThis) Color(0xFF3B254A) else if (isCurrent) Color(0xFF2B1D32) else Color(0xFF19131F),
+                        color = if (isDraggingThis) Color(0xFF1F1F1F) else if (isCurrent) UtaDesktopColors.SurfaceHigh else UtaDesktopColors.SurfaceElevated,
                         border = androidx.compose.foundation.BorderStroke(
                             if (isDraggingThis) 1.5.dp else 1.dp,
-                            if (isDraggingThis) Color(0xFFC084FC) else if (isCurrent) Color(0xFF8B5CF6).copy(alpha = 0.75f) else Color.White.copy(alpha = 0.08f)
+                            if (isDraggingThis) Color.White else if (isCurrent) Color.White.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.08f)
                         ),
                         shadowElevation = if (isDraggingThis) 12.dp else 0.dp
                     ) {
@@ -718,7 +802,8 @@ fun DesktopQueueView(
                                         else selectedIds.add(trackKey)
                                     },
                                     colors = CheckboxDefaults.colors(
-                                        checkedColor = Color(0xFF8B5CF6),
+                                        checkedColor = UtaDesktopColors.Primary,
+                                        checkmarkColor = UtaDesktopColors.OnPrimary,
                                         uncheckedColor = Color.White.copy(alpha = 0.4f)
                                     ),
                                     modifier = Modifier.size(24.dp)
@@ -730,7 +815,7 @@ fun DesktopQueueView(
                                     text = "${index + 1}",
                                     fontSize = 11.sp,
                                     fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (isCurrent) Color(0xFFC084FC) else Color.White.copy(alpha = 0.35f),
+                                    color = if (isCurrent) Color.White else Color.White.copy(alpha = 0.35f),
                                     modifier = Modifier.width(24.dp)
                                 )
                             }
@@ -740,7 +825,7 @@ fun DesktopQueueView(
                                 modifier = Modifier
                                     .size(38.dp)
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(0xFF131018))
+                                    .background(UtaDesktopColors.Background)
                             ) {
                                 DesktopNetworkImage(
                                     url = track.artworkUrl,
@@ -777,7 +862,7 @@ fun DesktopQueueView(
                                     text = track.title,
                                     fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
                                     fontSize = 12.5.sp,
-                                    color = if (isCurrent) Color(0xFFC084FC) else Color.White,
+                                    color = Color.White,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -797,7 +882,7 @@ fun DesktopQueueView(
                                     modifier = Modifier
                                         .size(28.dp)
                                         .clip(RoundedCornerShape(6.dp))
-                                        .background(if (isDraggingThis) Color(0xFF8B5CF6).copy(alpha = 0.35f) else Color.Transparent)
+                                        .background(if (isDraggingThis) Color.White.copy(alpha = 0.22f) else Color.Transparent)
                                         .pointerHoverIcon(PointerIcon(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.MOVE_CURSOR)))
                                         .pointerInput(index, queue.size) {
                                             detectDragGestures(
@@ -835,7 +920,7 @@ fun DesktopQueueView(
                                     Icon(
                                         imageVector = Icons.Default.DragHandle,
                                         contentDescription = "Drag to reorder",
-                                        tint = if (isDraggingThis) Color(0xFFC084FC) else Color.White.copy(alpha = 0.6f),
+                                        tint = if (isDraggingThis) Color.White else Color.White.copy(alpha = 0.6f),
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -879,14 +964,14 @@ fun DesktopQueueView(
         // =============================================================
         // 5. Automix • Similar Tracks Section (Expandable Accordion)
         // =============================================================
-        if (automixTracks.isNotEmpty() && !inSelectMode) {
+        if (!showRelatedTab && automixTracks.isNotEmpty() && !inSelectMode) {
             Spacer(modifier = Modifier.height(8.dp))
 
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp)),
-                color = Color(0xFF1E1624).copy(alpha = 0.9f),
+                color = UtaDesktopColors.SurfaceElevated.copy(alpha = 0.9f),
                 border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
@@ -903,7 +988,7 @@ fun DesktopQueueView(
                             Icon(
                                 imageVector = Icons.Default.AutoAwesome,
                                 contentDescription = null,
-                                tint = Color(0xFFEC4899),
+                                tint = UtaDesktopColors.Secondary,
                                 modifier = Modifier.size(15.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -926,7 +1011,7 @@ fun DesktopQueueView(
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(14.dp),
                                     strokeWidth = 2.dp,
-                                    color = Color(0xFFEC4899)
+                                    color = UtaDesktopColors.Primary
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                             }
@@ -956,7 +1041,7 @@ fun DesktopQueueView(
                                         modifier = Modifier
                                             .size(34.dp)
                                             .clip(RoundedCornerShape(6.dp))
-                                            .background(Color(0xFF131018))
+                                            .background(UtaDesktopColors.Background)
                                     ) {
                                         DesktopNetworkImage(
                                             url = autoTrack.artworkUrl,
@@ -998,7 +1083,7 @@ fun DesktopQueueView(
                                             Icon(
                                                 imageVector = Icons.AutoMirrored.Filled.PlaylistPlay,
                                                 contentDescription = "Play Next",
-                                                tint = Color(0xFFC084FC),
+                                                tint = UtaDesktopColors.Primary,
                                                 modifier = Modifier.size(18.dp)
                                             )
                                         }
@@ -1035,7 +1120,7 @@ fun DesktopQueueView(
                 modifier = Modifier
                     .width(380.dp)
                     .clip(RoundedCornerShape(16.dp)),
-                color = Color(0xFF16101C),
+                color = UtaDesktopColors.SurfaceElevated,
                 border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.15f))
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
@@ -1061,7 +1146,7 @@ fun DesktopQueueView(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color(0xFF8B5CF6),
+                            focusedBorderColor = UtaDesktopColors.Primary,
                             unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
                             focusedTextColor = Color.White,
                             unfocusedTextColor = Color.White
@@ -1088,10 +1173,13 @@ fun DesktopQueueView(
                                     showSavePlaylistModal = false
                                 }
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8B5CF6)),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = UtaDesktopColors.Primary,
+                                contentColor = UtaDesktopColors.OnPrimary
+                            ),
                             shape = RoundedCornerShape(8.dp)
                         ) {
-                            Text("Save Playlist", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("Save Playlist", color = UtaDesktopColors.OnPrimary, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -1133,7 +1221,7 @@ fun DesktopQueueModalDialog(
                 .width(480.dp)
                 .height(640.dp)
                 .clip(RoundedCornerShape(20.dp)),
-            color = Color(0xFF140D1A).copy(alpha = 0.96f),
+            color = UtaDesktopColors.Surface.copy(alpha = 0.96f),
             border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.15f))
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
@@ -1148,7 +1236,7 @@ fun DesktopQueueModalDialog(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.sp,
-                        color = Color(0xFFC084FC)
+                        color = UtaDesktopColors.Primary
                     )
 
                     IconButton(

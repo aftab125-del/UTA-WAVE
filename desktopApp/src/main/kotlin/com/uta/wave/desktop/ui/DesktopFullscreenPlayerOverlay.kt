@@ -5,6 +5,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,6 +33,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
@@ -37,6 +42,7 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -48,6 +54,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,8 +71,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,6 +87,7 @@ import com.uta.wave.desktop.data.DesktopDatabase
 import com.uta.wave.desktop.data.DesktopLyricsData
 import com.uta.wave.desktop.data.DesktopLyricsService
 import com.uta.wave.desktop.data.DesktopMusicService
+import com.uta.wave.desktop.data.DesktopPreferences
 
 enum class FullscreenRightPanelMode {
     LYRICS,
@@ -120,6 +131,8 @@ fun DesktopFullscreenPlayerOverlay(
     onInsertTrackNext: (TrackItem) -> Unit = {},
     onAddToQueue: (TrackItem) -> Unit = {},
     onTrackMoreClick: ((TrackItem) -> Unit)? = null,
+    onOpenAudioLab: () -> Unit = {},
+    onOpenStatsForNerds: () -> Unit = {},
     onMinimize: () -> Unit = {},
     onClose: () -> Unit = {}
 ) {
@@ -130,6 +143,9 @@ fun DesktopFullscreenPlayerOverlay(
     ) {
         val artwork = playbackState.artworkUrl
         val palette = rememberAlbumArtPalette(artwork)
+        val prefs = remember { DesktopPreferences.getInstance() }
+        val audioSettings by prefs.settings.collectAsState()
+        val isEqOrSpeedActive = audioSettings.eqEnabled || kotlin.math.abs(audioSettings.playbackSpeed - 1.0f) > 0.01f
 
         // Lyrics Service integration
         val lyricsService = remember { DesktopLyricsService() }
@@ -137,13 +153,14 @@ fun DesktopFullscreenPlayerOverlay(
         var isLyricsLoading by remember { mutableStateOf(false) }
         var rightPanelMode by remember { mutableStateOf(FullscreenRightPanelMode.LYRICS) }
 
-        LaunchedEffect(playbackState.title, playbackState.artist) {
+        LaunchedEffect(playbackState.videoId, playbackState.title, playbackState.artist) {
             if (playbackState.title.isNotBlank()) {
                 isLyricsLoading = true
                 lyricsData = lyricsService.getLyrics(
                     title = playbackState.title,
                     artist = playbackState.artist,
-                    durationSeconds = (playbackState.durationMs / 1000).toInt()
+                    durationSeconds = (playbackState.durationMs / 1000).toInt(),
+                    videoId = playbackState.videoId
                 )
                 isLyricsLoading = false
             }
@@ -160,9 +177,6 @@ fun DesktopFullscreenPlayerOverlay(
             } else 0f
         }
 
-        var isShuffleOn by remember { mutableStateOf(false) }
-        var isRepeatOn by remember { mutableStateOf(false) }
-
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -174,7 +188,7 @@ fun DesktopFullscreenPlayerOverlay(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xFF07080D))
+                    .background(UtaDesktopColors.Background)
             )
 
             if (!artwork.isNullOrBlank()) {
@@ -239,15 +253,20 @@ fun DesktopFullscreenPlayerOverlay(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Collapse Button
-                    IconButton(
-                        onClick = onCollapse,
+                    // Collapse Button (Crystal Liquid Glass)
+                    Box(
                         modifier = Modifier
                             .size(42.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .border(1.dp, Color.White.copy(alpha = 0.15f), CircleShape)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color(0x2EFFFFFF), Color(0x38080808))
+                                )
+                            )
+                            .border(1.dp, GlassSpecularBorderBrush, CircleShape)
                             .pointerHoverIcon(PointerIcon.Hand)
+                            .clickable(onClick = onCollapse),
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             Icons.Filled.KeyboardArrowDown,
@@ -257,39 +276,84 @@ fun DesktopFullscreenPlayerOverlay(
                         )
                     }
 
-                    // Center Pill Badge
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = "NOW PLAYING",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White.copy(alpha = 0.55f),
-                            letterSpacing = 1.5.sp
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "UTA·WAVE Universe Lossless Audio",
-                            fontSize = 12.sp,
-                            color = Color.White.copy(alpha = 0.38f)
-                        )
+                    // Centered Crystal Liquid Glass Crossfade Pill
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(percent = 50))
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color(0x2EFFFFFF), Color(0x3D080808))
+                                )
+                            )
+                            .border(1.dp, GlassSpecularBorderBrush, RoundedCornerShape(percent = 50))
+                            .clickable { prefs.updateSettings(audioSettings.copy(crossfadeEnabled = !audioSettings.crossfadeEnabled)) }
+                            .pointerHoverIcon(PointerIcon.Hand)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Crossfade",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White.copy(alpha = 0.82f)
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(percent = 50),
+                                color = if (audioSettings.crossfadeEnabled) UtaDesktopColors.Primary else Color.White.copy(alpha = 0.15f)
+                            ) {
+                                Text(
+                                    text = if (audioSettings.crossfadeEnabled) "ON" else "OFF",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (audioSettings.crossfadeEnabled) UtaDesktopColors.OnPrimary else Color.White.copy(alpha = 0.7f),
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
                     }
 
-                    // Right Actions: Mode Switcher Pill + Window Control Buttons
+                    // Right Actions: Stats for Nerds + Mode Switcher Pill + Window Control Buttons
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        // Mode Switcher Pill: Refined Frosted Charcoal Glass
-                        Surface(
-                            shape = RoundedCornerShape(percent = 50),
-                            color = Color.Black.copy(alpha = 0.45f),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+                        // Stats for Nerds Button (Crystal Liquid Glass)
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Brush.verticalGradient(listOf(Color(0x2EFFFFFF), Color(0x3D080808))))
+                                .border(1.dp, GlassSpecularBorderBrush, CircleShape)
+                                .clickable(onClick = onOpenStatsForNerds)
+                                .pointerHoverIcon(PointerIcon.Hand),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Info,
+                                contentDescription = "Stats for Nerds",
+                                tint = Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        // Mode Switcher Pill: Crystal Liquid Glass matching MiniPlayer
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(percent = 50))
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color(0x2EFFFFFF), Color(0x3D080808))
+                                    )
+                                )
+                                .border(1.dp, GlassSpecularBorderBrush, RoundedCornerShape(percent = 50))
                         ) {
                             Row(modifier = Modifier.padding(3.dp)) {
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(percent = 50))
-                                        .background(if (rightPanelMode == FullscreenRightPanelMode.LYRICS) Color.White.copy(alpha = 0.16f) else Color.Transparent)
+                                        .background(if (rightPanelMode == FullscreenRightPanelMode.LYRICS) Color.White.copy(alpha = 0.22f) else Color.Transparent)
                                         .clickable { rightPanelMode = FullscreenRightPanelMode.LYRICS }
                                         .pointerHoverIcon(PointerIcon.Hand)
                                         .padding(horizontal = 14.dp, vertical = 6.dp)
@@ -298,14 +362,14 @@ fun DesktopFullscreenPlayerOverlay(
                                         text = "Lyrics",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (rightPanelMode == FullscreenRightPanelMode.LYRICS) Color.White else Color.White.copy(alpha = 0.60f)
+                                        color = if (rightPanelMode == FullscreenRightPanelMode.LYRICS) Color.White else Color.White.copy(alpha = 0.68f)
                                     )
                                 }
 
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(percent = 50))
-                                        .background(if (rightPanelMode == FullscreenRightPanelMode.QUEUE) Color.White.copy(alpha = 0.16f) else Color.Transparent)
+                                        .background(if (rightPanelMode == FullscreenRightPanelMode.QUEUE) Color.White.copy(alpha = 0.22f) else Color.Transparent)
                                         .clickable { rightPanelMode = FullscreenRightPanelMode.QUEUE }
                                         .pointerHoverIcon(PointerIcon.Hand)
                                         .padding(horizontal = 14.dp, vertical = 6.dp)
@@ -314,17 +378,22 @@ fun DesktopFullscreenPlayerOverlay(
                                         text = "Queue (${queue.size})",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (rightPanelMode == FullscreenRightPanelMode.QUEUE) Color.White else Color.White.copy(alpha = 0.60f)
+                                        color = if (rightPanelMode == FullscreenRightPanelMode.QUEUE) Color.White else Color.White.copy(alpha = 0.68f)
                                     )
                                 }
                             }
                         }
 
-                        // Window Control Capsule (Minimize, Restore/Exit, Close)
-                        Surface(
-                            shape = RoundedCornerShape(percent = 50),
-                            color = Color.Black.copy(alpha = 0.45f),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+                        // Window Control Capsule (Crystal Liquid Glass)
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(percent = 50))
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color(0x2EFFFFFF), Color(0x3D080808))
+                                    )
+                                )
+                                .border(1.dp, GlassSpecularBorderBrush, RoundedCornerShape(percent = 50))
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 3.dp),
@@ -403,12 +472,51 @@ fun DesktopFullscreenPlayerOverlay(
                             .fillMaxHeight(),
                         verticalArrangement = Arrangement.Center
                     ) {
-                        // 1. Dissolved Album Artwork (Radial alpha fade to transparent, ZERO borderlines)
+                        // 1. Dissolved Album Artwork + 3D Cursor Tilt
+                        var tiltXTarget by remember { mutableStateOf(0f) }
+                        var tiltYTarget by remember { mutableStateOf(0f) }
+                        val animatedTiltX by animateFloatAsState(
+                            targetValue = if (audioSettings.reducedMotion) 0f else tiltXTarget,
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                            label = "artTiltX"
+                        )
+                        val animatedTiltY by animateFloatAsState(
+                            targetValue = if (audioSettings.reducedMotion) 0f else tiltYTarget,
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                            label = "artTiltY"
+                        )
+
                         Box(
                             modifier = Modifier
                                 .size(280.dp)
+                                .pointerInput(audioSettings.reducedMotion) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            val ev = awaitPointerEvent()
+                                            when (ev.type) {
+                                                PointerEventType.Move -> {
+                                                    val pos = ev.changes.firstOrNull()?.position
+                                                    if (pos != null && size.width > 0 && size.height > 0) {
+                                                        val nx = ((pos.x / size.width) - 0.5f) * 2f
+                                                        val ny = ((pos.y / size.height) - 0.5f) * 2f
+                                                        tiltYTarget = (nx * 9f).coerceIn(-9f, 9f)
+                                                        tiltXTarget = (-ny * 9f).coerceIn(-9f, 9f)
+                                                    }
+                                                }
+                                                PointerEventType.Exit -> {
+                                                    tiltXTarget = 0f
+                                                    tiltYTarget = 0f
+                                                }
+                                                else -> Unit
+                                            }
+                                        }
+                                    }
+                                }
                                 .graphicsLayer {
                                     compositingStrategy = CompositingStrategy.Offscreen
+                                    rotationX = animatedTiltX
+                                    rotationY = animatedTiltY
+                                    cameraDistance = 14f * density
                                 }
                                 .drawWithContent {
                                     drawContent()
@@ -480,45 +588,64 @@ fun DesktopFullscreenPlayerOverlay(
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        // Lossless Audio Badge Pill
+                        // Live Stream Codec, Client & DSP Telemetry Pill (Click opens Audio Lab)
                         Surface(
                             shape = RoundedCornerShape(6.dp),
-                            color = Color.White.copy(alpha = 0.08f),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
+                            color = if (isEqOrSpeedActive) palette.accentColor.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.08f),
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                if (isEqOrSpeedActive) palette.accentColor.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.12f)
+                            ),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(onClick = onOpenAudioLab)
+                                .pointerHoverIcon(PointerIcon.Hand)
                         ) {
-                            Text(
-                                text = "HQ · 24-bit 96kHz Lossless Audio",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White.copy(alpha = 0.65f),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Equalizer,
+                                    contentDescription = "Audio Lab",
+                                    tint = if (isEqOrSpeedActive) Color.White else Color.White.copy(alpha = 0.65f),
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                val baseQuality = when {
+                                    playbackState.isLoading -> "Resolving audio stream..."
+                                    playbackState.audioQualityLabel.isNotBlank() -> playbackState.audioQualityLabel
+                                    else -> "Audio Stream Ready"
+                                }
+                                val engineSuffix = if (!playbackState.isLoading && playbackState.engineLabel.isNotBlank()) {
+                                    " · ${playbackState.engineLabel}"
+                                } else ""
+                                Text(
+                                    text = baseQuality + engineSuffix,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isEqOrSpeedActive) Color.White else Color.White.copy(alpha = 0.72f)
+                                )
+                            }
                         }
 
                         Spacer(modifier = Modifier.height(18.dp))
 
-                        // 3. High-Precision Scrubber Slider (Instant jump on click & smooth drag)
-                        Slider(
-                            value = sliderPosition,
-                            onValueChange = {
-                                isDraggingSlider = true
-                                sliderPosition = it
-                            },
-                            onValueChangeFinished = {
-                                val targetMs = (sliderPosition * playbackState.durationMs.toFloat()).toLong()
+                        // 3. Wavy / Precision Playback Scrubber
+                        DesktopWavySlider(
+                            progress = sliderPosition,
+                            isPlaying = playbackState.isPlaying,
+                            wavyEnabled = audioSettings.wavyScrubber,
+                            reducedMotion = audioSettings.reducedMotion,
+                            onSeek = { frac ->
+                                sliderPosition = frac
+                                val targetMs = (frac * playbackState.durationMs.toFloat()).toLong()
                                 onSeekTo(targetMs)
                                 lastSeekFinishedMs = System.currentTimeMillis()
-                                isDraggingSlider = false
                             },
-                            colors = SliderDefaults.colors(
-                                thumbColor = palette.accentColor,
-                                activeTrackColor = palette.accentColor.copy(alpha = 0.85f),
-                                inactiveTrackColor = Color.White.copy(alpha = 0.14f)
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(22.dp)
-                                .pointerHoverIcon(PointerIcon.Hand)
+                            activeColor = palette.accentColor,
+                            inactiveColor = Color.White.copy(alpha = 0.16f),
+                            thumbColor = palette.accentColor
                         )
 
                         // Timestamps Row
@@ -552,13 +679,13 @@ fun DesktopFullscreenPlayerOverlay(
                         ) {
                             // Shuffle
                             IconButton(
-                                onClick = { isShuffleOn = !isShuffleOn },
+                                onClick = onToggleShuffle,
                                 modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
                             ) {
                                 Icon(
                                     Icons.Filled.Shuffle,
                                     contentDescription = "Shuffle",
-                                    tint = if (isShuffleOn) palette.accentColor else Color.White.copy(alpha = 0.5f),
+                                    tint = if (isShuffle) palette.accentColor else Color.White.copy(alpha = 0.5f),
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -576,7 +703,8 @@ fun DesktopFullscreenPlayerOverlay(
                                 )
                             }
 
-                            // Frosted Glass Play/Pause FAB
+                            // Frosted Glass Play/Pause FAB (High contrast icon on any accent)
+                            val fabTint = if (palette.accentColor.luminance() > 0.55f) Color.Black else Color.White
                             IconButton(
                                 onClick = onTogglePlayPause,
                                 modifier = Modifier
@@ -591,18 +719,18 @@ fun DesktopFullscreenPlayerOverlay(
                                     .background(
                                         Brush.radialGradient(
                                             colors = listOf(
-                                                palette.accentColor.copy(alpha = 0.85f),
-                                                palette.accentColor.copy(alpha = 0.65f)
+                                                palette.accentColor.copy(alpha = 0.92f),
+                                                palette.accentColor.copy(alpha = 0.72f)
                                             )
                                         )
                                     )
-                                    .border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape)
+                                    .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
                                     .pointerHoverIcon(PointerIcon.Hand)
                             ) {
                                 Icon(
                                     imageVector = if (playbackState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                                     contentDescription = if (playbackState.isPlaying) "Pause" else "Play",
-                                    tint = Color.White,
+                                    tint = fabTint,
                                     modifier = Modifier.size(32.dp)
                                 )
                             }
@@ -622,13 +750,13 @@ fun DesktopFullscreenPlayerOverlay(
 
                             // Repeat
                             IconButton(
-                                onClick = { isRepeatOn = !isRepeatOn },
+                                onClick = onToggleRepeat,
                                 modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
                             ) {
                                 Icon(
-                                    Icons.Filled.Repeat,
-                                    contentDescription = "Repeat",
-                                    tint = if (isRepeatOn) palette.accentColor else Color.White.copy(alpha = 0.5f),
+                                    if (repeatMode == DesktopRepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                                    contentDescription = repeatMode.label,
+                                    tint = if (repeatMode != DesktopRepeatMode.OFF) palette.accentColor else Color.White.copy(alpha = 0.5f),
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -680,6 +808,20 @@ fun DesktopFullscreenPlayerOverlay(
                                 color = Color.White.copy(alpha = 0.5f),
                                 modifier = Modifier.width(36.dp)
                             )
+
+                            IconButton(
+                                onClick = onOpenAudioLab,
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .pointerHoverIcon(PointerIcon.Hand)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Equalizer,
+                                    contentDescription = "Audio Lab & Equalizer",
+                                    tint = if (isEqOrSpeedActive) palette.accentColor else Color.White.copy(alpha = 0.55f),
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
                         }
                     }
 

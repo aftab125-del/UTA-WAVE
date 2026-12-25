@@ -80,7 +80,7 @@ fun DesktopNetworkImage(
             Icon(
                 imageVector = Icons.Filled.MusicNote,
                 contentDescription = null,
-                tint = Color(0xFF8B5CF6).copy(alpha = 0.5f),
+                tint = UtaDesktopColors.Secondary.copy(alpha = 0.55f),
                 modifier = Modifier.size(24.dp)
             )
         }

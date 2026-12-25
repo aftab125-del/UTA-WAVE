@@ -28,7 +28,13 @@ data class UnifiedPlaybackState(
     val isMuted: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val isShuffled: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val codecLabel: String = "",
+    val bitrateKbps: Int = 0,
+    val sourceClient: String = "",
+    val mimeType: String = "",
+    val audioQualityLabel: String = "",
+    val engineLabel: String = ""
 )
 
 /**

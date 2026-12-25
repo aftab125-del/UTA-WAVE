@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -44,19 +45,43 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 
+import com.uta.wave.audio.RepeatMode
 import com.uta.wave.audio.UnifiedPlaybackState
 import com.uta.wave.core.model.TrackItem
 import com.uta.wave.desktop.account.DesktopAccountManager
+import com.uta.wave.desktop.account.DesktopBrowserCookieImporter
 import com.uta.wave.desktop.account.DesktopUserProfile
+import com.uta.wave.desktop.audio.DesktopStreamTelemetry
 import com.uta.wave.desktop.audio.WindowsAudioPlayerEngine
 import com.uta.wave.desktop.audio.NextTrackCandidate
+import com.uta.wave.desktop.data.DesktopAiContentFilter
+import com.uta.wave.desktop.data.DesktopAlbumItem
+import com.uta.wave.desktop.data.DesktopArtistItem
 import com.uta.wave.desktop.data.DesktopDatabase
+import com.uta.wave.desktop.data.DesktopListenBrainzManager
 import com.uta.wave.desktop.data.DesktopMusicService
+import com.uta.wave.desktop.data.DesktopOfflineManager
 import com.uta.wave.desktop.data.DesktopPlaylist
+import com.uta.wave.desktop.data.DesktopPlaylistHelper
+import com.uta.wave.desktop.data.DesktopPlaylistSortMode
+import com.uta.wave.desktop.data.DesktopPodcastItem
+import com.uta.wave.desktop.data.DesktopPreferences
+import com.uta.wave.desktop.data.DesktopReleaseUpdateInfo
+import com.uta.wave.desktop.data.DesktopStatsAndHistory
+import com.uta.wave.desktop.data.DesktopUpdaterAndUptime
 import com.uta.wave.core.connect.ConnectControlRequest
 import com.uta.wave.core.connect.ConnectHandoffRequest
 import com.uta.wave.core.connect.ConnectPeerState
@@ -71,18 +96,28 @@ import java.awt.Dimension
 import java.io.ByteArrayInputStream
 import java.net.URI
 
-// UTA-VERSE Cinematic Dark Theme Colors
-val BackgroundDeep = Color(0xFF090A0F)
-val SurfaceDark = Color(0xFF12141D)
-val SurfaceBorder = Color(0xFF1E2230)
-val AccentPurple = Color(0xFF8B5CF6)
-val AccentPink = Color(0xFFEC4899)
-val TextPrimary = Color(0xFFF3F4F6)
-val TextSecondary = Color(0xFF9CA3AF)
+private data class ActiveBrowseTarget(
+    val browseId: String,
+    val title: String,
+    val subtitle: String,
+    val artworkUrl: String,
+    val isArtist: Boolean
+)
+
+// Permanent Dark OLED Monochromatic Color Tokens (Synced with Mobile APK Theme.kt)
+val BackgroundDeep = UtaDesktopColors.Background
+val SurfaceDark = UtaDesktopColors.Surface
+val SurfaceBorder = UtaDesktopColors.Border
+val AccentPurple = UtaDesktopColors.Primary
+val AccentPink = UtaDesktopColors.Secondary
+val TextPrimary = UtaDesktopColors.TextPrimary
+val TextSecondary = UtaDesktopColors.TextSecondary
 
 enum class DesktopNavTab(val label: String, val icon: @Composable () -> Unit) {
     HOME("Home", { Icon(Icons.Filled.Home, contentDescription = "Home") }),
+    EXPLORE("Explore", { Icon(Icons.Filled.Explore, contentDescription = "Explore") }),
     LIBRARY("Library", { Icon(Icons.Filled.LibraryMusic, contentDescription = "Library") }),
+    DOWNLOADS("Downloads", { Icon(Icons.Filled.DownloadDone, contentDescription = "Downloads") }),
     SETTINGS("Settings", { Icon(Icons.Filled.Settings, contentDescription = "Settings") }),
     SEARCH("Search", { Icon(Icons.Filled.Search, contentDescription = "Search") })
 }
@@ -109,15 +144,42 @@ fun main() {
     val playbackState by audioEngine.state.collectAsState()
     val userProfile by accountManager.profile.collectAsState()
     val libraryData by database.library.collectAsState()
+    val appPrefs = remember { DesktopPreferences.getInstance() }
+    val appSettings by appPrefs.settings.collectAsState()
+    val statsManager = remember { DesktopStatsAndHistory.getInstance() }
+    val wrappedStats by statsManager.stats.collectAsState()
+    val listenBrainzManager = remember { DesktopListenBrainzManager.getInstance() }
     val scope = rememberCoroutineScope()
 
     var currentTab by remember { mutableStateOf(DesktopNavTab.LIBRARY) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isSyncing by remember { mutableStateOf(false) }
     var showAccountDialog by remember { mutableStateOf(false) }
+    var showAudioLabDialog by remember { mutableStateOf(false) }
+    var showStatsForNerdsDialog by remember { mutableStateOf(false) }
+    var showSpotifyImportDialog by remember { mutableStateOf(false) }
+    var showWrappedDialog by remember { mutableStateOf(false) }
+    var showUptimeDialog by remember { mutableStateOf(false) }
+    var availableReleaseUpdate by remember { mutableStateOf<DesktopReleaseUpdateInfo?>(null) }
+    var activeBrowseTarget by remember { mutableStateOf<ActiveBrowseTarget?>(null) }
+    var mcpRunning by remember { mutableStateOf(false) }
+    var isMainWindowVisible by remember { mutableStateOf(true) }
+    var showTrayMiniPlayer by remember { mutableStateOf(false) }
+    var showCloseConfirmDialog by remember { mutableStateOf(false) }
+    var isCtrlKeyHeld by remember { mutableStateOf(false) }
+    var showCtrlHints by remember { mutableStateOf(false) }
     var isBottomBarCollapsed by remember { mutableStateOf(false) }
     var isPlayerExpanded by remember { mutableStateOf(false) }
     var previousWindowStatePlacement by remember { mutableStateOf(WindowPlacement.Floating) }
+
+    LaunchedEffect(isCtrlKeyHeld) {
+        if (isCtrlKeyHeld) {
+            kotlinx.coroutines.delay(420L)
+            showCtrlHints = true
+        } else {
+            showCtrlHints = false
+        }
+    }
 
     LaunchedEffect(isPlayerExpanded) {
         if (isPlayerExpanded) {
@@ -338,9 +400,17 @@ fun main() {
 
     fun playTrack(track: TrackItem, startPositionMs: Long = 0L, playImmediately: Boolean = true) {
         statusMessage = "Resolving audio stream for \"${track.title}\"..."
+        musicService.rememberTrack(track)
         scope.launch {
             try {
-                val streamUrl = musicService.resolveStreamUrl(track.videoId)
+                val streamUrl = musicService.resolveStreamDetailed(
+                    videoId = track.videoId,
+                    forceRefresh = false,
+                    preferOpus = audioEngine.prefersOpusStreams,
+                    title = track.title,
+                    artist = track.artist,
+                    durationMs = track.durationSeconds.takeIf { it > 0 }?.times(1000L)
+                )?.url
                 if (!streamUrl.isNullOrBlank()) {
                     statusMessage = null
                     audioEngine.load(
@@ -474,9 +544,60 @@ fun main() {
     }
 
     // Auto-advance & Mobile-Parity Equal-Power Crossfade Orchestration
+    LaunchedEffect(repeatMode) {
+        audioEngine.setRepeatMode(
+            when (repeatMode) {
+                DesktopRepeatMode.ONE -> RepeatMode.ONE
+                DesktopRepeatMode.ALL -> RepeatMode.ALL
+                DesktopRepeatMode.OFF -> RepeatMode.OFF
+            }
+        )
+    }
+
     LaunchedEffect(repeatMode, activeQueue, currentQueueIndex) {
+        musicService.rememberTracks(activeQueue)
+        DesktopOfflineManager.getInstance().streamResolver = { offlineTrack ->
+            musicService.rememberTrack(offlineTrack)
+            musicService.resolveStreamDetailed(
+                videoId = offlineTrack.videoId,
+                forceRefresh = false,
+                preferOpus = audioEngine.prefersOpusStreams,
+                title = offlineTrack.title,
+                artist = offlineTrack.artist,
+                durationMs = offlineTrack.durationSeconds.takeIf { it > 0 }?.times(1000L)
+            )
+        }
         audioEngine.streamUrlResolver = { videoId ->
-            musicService.resolveStreamUrl(videoId)
+            musicService.resolveStreamDetailed(
+                videoId = videoId,
+                forceRefresh = false,
+                preferOpus = audioEngine.prefersOpusStreams
+            )?.url
+        }
+        audioEngine.streamRefreshResolver = { videoId, forceRefresh ->
+            musicService.resolveStreamDetailed(
+                videoId = videoId,
+                forceRefresh = forceRefresh,
+                preferOpus = audioEngine.prefersOpusStreams
+            )?.url
+        }
+        audioEngine.streamTelemetryProvider = { videoId, streamUrl ->
+            val resolved = musicService.getLastResolvedStream(videoId)
+            DesktopStreamTelemetry.fromMetadata(
+                mimeType = resolved?.mimeType,
+                bitrateBps = resolved?.bitrateBps,
+                itag = resolved?.itag,
+                clientId = resolved?.clientId,
+                streamUrl = streamUrl,
+                loudnessDb = resolved?.loudnessDb,
+                approxDurationMs = resolved?.approxDurationMs ?: 0L
+            )
+        }
+        audioEngine.onStreamRejected = { upstreamUrl, videoId, httpCode ->
+            musicService.reportStreamRejected(upstreamUrl, videoId, httpCode)
+        }
+        audioEngine.onRecoveryNotice = { notice ->
+            statusMessage = notice
         }
 
         audioEngine.nextTrackProvider = {
@@ -542,6 +663,13 @@ fun main() {
                     }
                 }
             }
+        }
+    }
+
+    LaunchedEffect(playbackState.errorMessage) {
+        val err = playbackState.errorMessage
+        if (!err.isNullOrBlank()) {
+            statusMessage = err
         }
     }
 
@@ -717,43 +845,326 @@ fun main() {
         }
     }
 
-    Window(
-        onCloseRequest = {
-            try {
-                connectManager.stop()
-                smtcManager.release()
-                audioEngine.release()
-            } catch (_: Exception) {}
-            exitApplication()
-            kotlin.system.exitProcess(0)
+    var currentTrayController by remember { mutableStateOf<DesktopTrayController?>(null) }
+
+    val mcpServer = remember {
+        DesktopMcpServer(
+            McpControllerCallbacks(
+                getPlaybackState = { audioEngine.state.value },
+                getQueue = { activeQueue },
+                getCurrentQueueIndex = { currentQueueIndex },
+                isShuffle = { isShuffle },
+                getRepeatMode = {
+                    when (repeatMode) {
+                        DesktopRepeatMode.ONE -> RepeatMode.ONE
+                        DesktopRepeatMode.ALL -> RepeatMode.ALL
+                        DesktopRepeatMode.OFF -> RepeatMode.OFF
+                    }
+                },
+                onPlay = { scope.launch(Dispatchers.Main) { audioEngine.play() } },
+                onPause = { scope.launch(Dispatchers.Main) { audioEngine.pause() } },
+                onTogglePlayPause = {
+                    scope.launch(Dispatchers.Main) {
+                        if (audioEngine.state.value.isPlaying) audioEngine.pause() else audioEngine.play()
+                    }
+                },
+                onNext = {
+                    scope.launch(Dispatchers.Main) {
+                        if (currentQueueIndex + 1 < activeQueue.size) playQueueTrack(currentQueueIndex + 1)
+                    }
+                },
+                onPrevious = {
+                    scope.launch(Dispatchers.Main) {
+                        if (currentQueueIndex > 0) playQueueTrack(currentQueueIndex - 1) else audioEngine.seekTo(0L)
+                    }
+                },
+                onPlayTrack = { track ->
+                    scope.launch(Dispatchers.Main) {
+                        activeQueue = listOf(track)
+                        playQueueTrack(0)
+                    }
+                },
+                onPlayNext = { track -> scope.launch(Dispatchers.Main) { playNext(track) } },
+                onAddToQueue = { track -> scope.launch(Dispatchers.Main) { addToQueue(track) } },
+                onRemoveFromQueue = { idx ->
+                    scope.launch(Dispatchers.Main) {
+                        activeQueue.getOrNull(idx)?.let { removeFromQueue(it) }
+                    }
+                },
+                onClearUpcomingQueue = { scope.launch(Dispatchers.Main) { clearUpcomingQueue() } },
+                onSeekTo = { ms -> scope.launch(Dispatchers.Main) { audioEngine.seekTo(ms) } },
+                onSetVolume = { vol -> scope.launch(Dispatchers.Main) { audioEngine.setVolume(vol) } },
+                onSetShuffle = { desired ->
+                    scope.launch(Dispatchers.Main) {
+                        if (desired != isShuffle) toggleShuffle()
+                    }
+                },
+                onSetRepeatMode = { mode ->
+                    scope.launch(Dispatchers.Main) {
+                        repeatMode = when (mode) {
+                            RepeatMode.ONE -> DesktopRepeatMode.ONE
+                            RepeatMode.ALL -> DesktopRepeatMode.ALL
+                            RepeatMode.OFF -> DesktopRepeatMode.OFF
+                        }
+                    }
+                },
+                musicService = musicService
+            )
+        )
+    }
+
+    LaunchedEffect(appSettings.mcpServerEnabled, appSettings.mcpServerPort) {
+        if (appSettings.mcpServerEnabled) {
+            mcpServer.start(appSettings.mcpServerPort)
+                .onSuccess { mcpRunning = true }
+                .onFailure {
+                    mcpRunning = false
+                    statusMessage = "MCP Server failed to bind port ${appSettings.mcpServerPort}: ${it.message}"
+                }
+        } else {
+            mcpServer.stop()
+            mcpRunning = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (appSettings.autoCheckUpdates) {
+            DesktopUpdaterAndUptime.checkForUpdates().onSuccess { info ->
+                if (info.isUpdateAvailable) {
+                    availableReleaseUpdate = info
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(playbackState.videoId, appSettings.listenBrainzEnabled, appSettings.listenBrainzToken) {
+        val track = activeQueue.getOrNull(currentQueueIndex)
+            ?: playbackState.videoId?.let { vid ->
+                TrackItem(
+                    id = vid,
+                    videoId = vid,
+                    title = playbackState.title,
+                    artist = playbackState.artist,
+                    artworkUrl = playbackState.artworkUrl.orEmpty()
+                )
+            }
+        if (track != null && track.title.isNotBlank()) {
+            listenBrainzManager.onTrackStarted(
+                track = track,
+                durationMs = playbackState.durationMs,
+                positionMs = playbackState.positionMs,
+                enabled = appSettings.listenBrainzEnabled,
+                token = appSettings.listenBrainzToken
+            )
+        }
+    }
+
+    LaunchedEffect(playbackState.isPlaying, playbackState.videoId) {
+        var accumulatedPlayedMs = 0L
+        while (playbackState.isPlaying && !playbackState.videoId.isNullOrBlank()) {
+            kotlinx.coroutines.delay(5_000L)
+            accumulatedPlayedMs += 5_000L
+            val curState = audioEngine.state.value
+            val curTrack = activeQueue.getOrNull(currentQueueIndex)
+                ?: curState.videoId?.let { vid ->
+                    TrackItem(
+                        id = vid,
+                        videoId = vid,
+                        title = curState.title,
+                        artist = curState.artist,
+                        artworkUrl = curState.artworkUrl.orEmpty()
+                    )
+                }
+            if (curTrack != null && curState.isPlaying) {
+                if (accumulatedPlayedMs >= 10_000L) {
+                    statsManager.recordPlay(curTrack, accumulatedPlayedMs, curState.durationMs)
+                }
+                listenBrainzManager.onPlaybackTick(
+                    track = curTrack,
+                    deltaPlayMs = 5_000L,
+                    durationMs = curState.durationMs,
+                    enabled = appSettings.listenBrainzEnabled,
+                    token = appSettings.listenBrainzToken
+                )
+            }
+        }
+    }
+
+    fun performFullQuit() {
+        try {
+            mcpServer.stop()
+            currentTrayController?.dispose()
+            DesktopKeepAwake.release()
+            connectManager.stop()
+            smtcManager.release()
+            audioEngine.release()
+        } catch (_: Exception) {}
+        exitApplication()
+        kotlin.system.exitProcess(0)
+    }
+
+    fun handleWindowCloseRequest() {
+        val canHideToTray = appSettings.showTrayIcon && java.awt.SystemTray.isSupported()
+        when (appSettings.closeToTray) {
+            true -> if (canHideToTray) {
+                isMainWindowVisible = false
+            } else performFullQuit()
+            false -> performFullQuit()
+            null -> if (canHideToTray) {
+                isMainWindowVisible = true
+                showCloseConfirmDialog = true
+            } else performFullQuit()
+        }
+    }
+
+    val trayController = remember {
+        DesktopTrayController(
+            onShowMainWindow = {
+                isMainWindowVisible = true
+                windowState.isMinimized = false
+            },
+            onToggleMiniPlayer = { showTrayMiniPlayer = !showTrayMiniPlayer },
+            onPlayPause = {
+                if (audioEngine.state.value.isPlaying) audioEngine.pause() else audioEngine.play()
+            },
+            onNext = {
+                if (currentQueueIndex + 1 < activeQueue.size) {
+                    playQueueTrack(currentQueueIndex + 1)
+                }
+            },
+            onPrevious = {
+                if (currentQueueIndex > 0) {
+                    playQueueTrack(currentQueueIndex - 1)
+                } else {
+                    audioEngine.seekTo(0L)
+                }
+            },
+            onQuit = ::performFullQuit
+        ).also { currentTrayController = it }
+    }
+
+    LaunchedEffect(appSettings.showTrayIcon) {
+        trayController.setEnabled(appSettings.showTrayIcon)
+    }
+
+    LaunchedEffect(playbackState.title, playbackState.artist, playbackState.isPlaying) {
+        trayController.updatePlayback(playbackState.title, playbackState.artist, playbackState.isPlaying)
+    }
+
+    LaunchedEffect(appSettings.keepAwakeWhilePlaying, playbackState.isPlaying, playbackState.isLoading) {
+        DesktopKeepAwake.update(appSettings.keepAwakeWhilePlaying && (playbackState.isPlaying || playbackState.isLoading))
+    }
+
+    fun dispatchShortcutAction(action: DesktopShortcutAction): Boolean {
+        when (action) {
+            DesktopShortcutAction.PLAY_PAUSE -> if (playbackState.isPlaying) audioEngine.pause() else audioEngine.play()
+            DesktopShortcutAction.PREVIOUS -> if (currentQueueIndex > 0) playQueueTrack(currentQueueIndex - 1) else audioEngine.seekTo(0L)
+            DesktopShortcutAction.NEXT -> if (currentQueueIndex + 1 < activeQueue.size) playQueueTrack(currentQueueIndex + 1)
+            DesktopShortcutAction.VOLUME_UP -> audioEngine.setVolume((playbackState.volume + 0.05f).coerceIn(0f, 1f))
+            DesktopShortcutAction.VOLUME_DOWN -> audioEngine.setVolume((playbackState.volume - 0.05f).coerceIn(0f, 1f))
+            DesktopShortcutAction.MUTE -> audioEngine.setMuted(!playbackState.isMuted)
+            DesktopShortcutAction.SHUFFLE -> toggleShuffle()
+            DesktopShortcutAction.REPEAT -> toggleRepeat()
+            DesktopShortcutAction.HOME -> { isPlayerExpanded = false; activeBrowseTarget = null; currentTab = DesktopNavTab.HOME }
+            DesktopShortcutAction.EXPLORE -> { isPlayerExpanded = false; activeBrowseTarget = null; currentTab = DesktopNavTab.EXPLORE }
+            DesktopShortcutAction.LIBRARY -> { isPlayerExpanded = false; activeBrowseTarget = null; currentTab = DesktopNavTab.LIBRARY }
+            DesktopShortcutAction.DOWNLOADS -> { isPlayerExpanded = false; activeBrowseTarget = null; currentTab = DesktopNavTab.DOWNLOADS }
+            DesktopShortcutAction.SEARCH -> { isPlayerExpanded = false; activeBrowseTarget = null; currentTab = DesktopNavTab.SEARCH }
+            DesktopShortcutAction.SETTINGS -> { isPlayerExpanded = false; activeBrowseTarget = null; currentTab = DesktopNavTab.SETTINGS }
+            DesktopShortcutAction.EQUALIZER -> showAudioLabDialog = !showAudioLabDialog
+            DesktopShortcutAction.STATS_NERDS -> showStatsForNerdsDialog = !showStatsForNerdsDialog
+            DesktopShortcutAction.CLOSE_PLAYER -> when {
+                showStatsForNerdsDialog -> showStatsForNerdsDialog = false
+                showAudioLabDialog -> showAudioLabDialog = false
+                showQueueSheetModal -> showQueueSheetModal = false
+                isPlayerExpanded -> isPlayerExpanded = false
+                else -> return false
+            }
+            DesktopShortcutAction.ZOOM_IN -> appPrefs.updateSettings(appSettings.copy(uiZoomScale = (appSettings.uiZoomScale + 0.05f).coerceIn(0.85f, 1.35f)))
+            DesktopShortcutAction.ZOOM_OUT -> appPrefs.updateSettings(appSettings.copy(uiZoomScale = (appSettings.uiZoomScale - 0.05f).coerceIn(0.85f, 1.35f)))
+            DesktopShortcutAction.RESET_ZOOM -> appPrefs.updateSettings(appSettings.copy(uiZoomScale = 1.0f))
+        }
+        return true
+    }
+
+    DesktopTrayMiniPlayerWindow(
+        visible = showTrayMiniPlayer,
+        playbackState = playbackState,
+        onTogglePlayPause = {
+            if (playbackState.isPlaying) audioEngine.pause() else audioEngine.play()
         },
+        onNext = {
+            if (currentQueueIndex + 1 < activeQueue.size) playQueueTrack(currentQueueIndex + 1)
+        },
+        onPrevious = {
+            if (currentQueueIndex > 0) playQueueTrack(currentQueueIndex - 1) else audioEngine.seekTo(0L)
+        },
+        onVolumeChange = { audioEngine.setVolume(it) },
+        onSeekTo = { audioEngine.seekTo(it) },
+        onOpenMainWindow = {
+            isMainWindowVisible = true
+            windowState.isMinimized = false
+        },
+        onDismiss = { showTrayMiniPlayer = false }
+    )
+
+    Window(
+        visible = isMainWindowVisible,
+        onCloseRequest = ::handleWindowCloseRequest,
         state = windowState,
-        title = "UTA-WAVE — A Universe of Music",
+        title = if (playbackState.title.isNotBlank() && playbackState.isPlaying) {
+            "${playbackState.artist} - ${playbackState.title} · UTA-WAVE"
+        } else {
+            "UTA-WAVE — A Universe of Music"
+        },
         undecorated = true,
         icon = painterResource("icon.png")
     ) {
         window.minimumSize = Dimension(960, 640)
         val desktopBackdrop = rememberDesktopBackdrop()
+        val baseDensity = LocalDensity.current
 
+        CompositionLocalProvider(
+            LocalDensity provides Density(
+                density = baseDensity.density * appSettings.uiZoomScale,
+                fontScale = baseDensity.fontScale
+            )
+        ) {
         MaterialTheme(
             colorScheme = darkColorScheme(
-                background = BackgroundDeep,
-                surface = SurfaceDark,
-                primary = AccentPurple,
-                onBackground = TextPrimary,
-                onSurface = TextPrimary
+                background = UtaDesktopColors.Background,
+                surface = UtaDesktopColors.Surface,
+                primary = UtaDesktopColors.Primary,
+                onPrimary = UtaDesktopColors.OnPrimary,
+                secondary = UtaDesktopColors.Secondary,
+                onSecondary = UtaDesktopColors.OnPrimary,
+                surfaceVariant = UtaDesktopColors.SurfaceElevated,
+                outline = UtaDesktopColors.Border,
+                onBackground = UtaDesktopColors.TextPrimary,
+                onSurface = UtaDesktopColors.TextPrimary
             )
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.radialGradient(
-                            listOf(Color(0xFF160E26), Color(0xFF090A0F)),
-                            center = androidx.compose.ui.geometry.Offset(700f, 350f),
-                            radius = 1200f
-                        )
-                    )
+                    .background(UtaDesktopColors.Background)
+                    .onPreviewKeyEvent { ev ->
+                        if (ev.key == Key.CtrlLeft || ev.key == Key.CtrlRight) {
+                            isCtrlKeyHeld = ev.type == KeyEventType.KeyDown
+                        } else if (ev.type == KeyEventType.KeyDown) {
+                            isCtrlKeyHeld = false
+                            showCtrlHints = false
+                        }
+                        if (ev.type == KeyEventType.KeyDown && ev.isCtrlPressed) {
+                            val act = DesktopShortcuts.matchAction(ev, appSettings.customShortcuts)
+                            if (act != null && dispatchShortcutAction(act)) return@onPreviewKeyEvent true
+                        }
+                        false
+                    }
+                    .onKeyEvent { ev ->
+                        val act = DesktopShortcuts.matchAction(ev, appSettings.customShortcuts)
+                        if (act != null && dispatchShortcutAction(act)) true else false
+                    }
             ) {
                 // Top Custom Header / Window Control Bar (Hidden when in Fullscreen Player)
                 if (!isPlayerExpanded) {
@@ -771,11 +1182,7 @@ fun main() {
                                     WindowPlacement.Maximized
                                 }
                             },
-                            onClose = {
-                                try { audioEngine.release() } catch (_: Exception) {}
-                                exitApplication()
-                                kotlin.system.exitProcess(0)
-                            },
+                            onClose = ::handleWindowCloseRequest,
                             isMaximized = windowState.placement == WindowPlacement.Maximized
                         )
                     }
@@ -797,12 +1204,51 @@ fun main() {
                             .desktopBackdropLayer(desktopBackdrop)
                             .padding(horizontal = 24.dp, vertical = 16.dp)
                     ) {
+                        val browseTarget = activeBrowseTarget
+                        if (browseTarget != null) {
+                            DesktopCollectionDetailView(
+                                browseId = browseTarget.browseId,
+                                fallbackTitle = browseTarget.title,
+                                fallbackSubtitle = browseTarget.subtitle,
+                                fallbackArtworkUrl = browseTarget.artworkUrl,
+                                isArtistPage = browseTarget.isArtist,
+                                musicService = musicService,
+                                currentTrackId = playbackState.videoId,
+                                onBack = { activeBrowseTarget = null },
+                                onPlayTrack = { track, queue ->
+                                    activeQueue = queue
+                                    val idx = queue.indexOfFirst { it.id == track.id || it.videoId == track.videoId }.coerceAtLeast(0)
+                                    playQueueTrack(idx)
+                                },
+                                onShufflePlay = { queue ->
+                                    if (queue.isNotEmpty()) {
+                                        activeQueue = queue.shuffled()
+                                        playQueueTrack(0)
+                                    }
+                                },
+                                onOpenAlbum = { album ->
+                                    activeBrowseTarget = ActiveBrowseTarget(
+                                        browseId = album.browseId,
+                                        title = album.title,
+                                        subtitle = "${album.artist}${if (album.year.isNotBlank()) " • ${album.year}" else ""}",
+                                        artworkUrl = album.artworkUrl,
+                                        isArtist = false
+                                    )
+                                },
+                                onMoreClick = { track ->
+                                    activeSongMenuTrack = track
+                                    activeSongMenuPlaylistId = null
+                                    activeSongMenuIsInQueue = false
+                                }
+                            )
+                        } else {
                         when (currentTab) {
                             DesktopNavTab.HOME -> DesktopHomeScreen(
                                 musicService = musicService,
                                 library = libraryData,
                                 userProfile = userProfile,
                                 currentTrackId = playbackState.videoId,
+                                totalListeningMinutes = wrappedStats.totalMinutes,
                                 onPlayTrack = { track, queue ->
                                     activeQueue = queue
                                     val idx = queue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
@@ -810,6 +1256,24 @@ fun main() {
                                 },
                                 onNavigateToLibrary = { currentTab = DesktopNavTab.LIBRARY },
                                 onNavigateToSearch = { currentTab = DesktopNavTab.SEARCH },
+                                onOpenWrapped = { showWrappedDialog = true },
+                                onOpenUptime = { showUptimeDialog = true },
+                                onOpenSpotifyImport = { showSpotifyImportDialog = true },
+                                onOpenSettings = { currentTab = DesktopNavTab.SETTINGS },
+                                onMoreClick = { track ->
+                                    activeSongMenuTrack = track
+                                    activeSongMenuPlaylistId = null
+                                    activeSongMenuIsInQueue = false
+                                }
+                            )
+                            DesktopNavTab.EXPLORE -> ExploreWorkspace(
+                                musicService = musicService,
+                                currentlyPlayingVideoId = playbackState.videoId,
+                                onPlayTrack = { track, queue ->
+                                    activeQueue = queue
+                                    val idx = queue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                                    playQueueTrack(idx)
+                                },
                                 onMoreClick = { track ->
                                     activeSongMenuTrack = track
                                     activeSongMenuPlaylistId = null
@@ -818,7 +1282,40 @@ fun main() {
                             )
                             DesktopNavTab.SEARCH -> SearchWorkspace(
                                 musicService = musicService,
-                                onPlayTrack = ::playTrack,
+                                appPrefs = appPrefs,
+                                dislikedVideoIds = libraryData.dislikedVideoIds,
+                                hideDislikedAndAi = appSettings.hideDislikedAndAiTracks,
+                                onPlayTrack = { track ->
+                                    activeQueue = listOf(track)
+                                    playQueueTrack(0)
+                                },
+                                onOpenAlbum = { album ->
+                                    activeBrowseTarget = ActiveBrowseTarget(
+                                        browseId = album.browseId,
+                                        title = album.title,
+                                        subtitle = "${album.artist}${if (album.year.isNotBlank()) " • ${album.year}" else ""}",
+                                        artworkUrl = album.artworkUrl,
+                                        isArtist = false
+                                    )
+                                },
+                                onOpenArtist = { artist ->
+                                    activeBrowseTarget = ActiveBrowseTarget(
+                                        browseId = artist.browseId,
+                                        title = artist.name,
+                                        subtitle = artist.subscriberCount.ifBlank { "Artist" },
+                                        artworkUrl = artist.artworkUrl,
+                                        isArtist = true
+                                    )
+                                },
+                                onOpenPodcast = { pod ->
+                                    activeBrowseTarget = ActiveBrowseTarget(
+                                        browseId = pod.browseId,
+                                        title = pod.title,
+                                        subtitle = pod.author.ifBlank { "Podcast" },
+                                        artworkUrl = pod.artworkUrl,
+                                        isArtist = false
+                                    )
+                                },
                                 onMoreClick = { track ->
                                     activeSongMenuTrack = track
                                     activeSongMenuPlaylistId = null
@@ -830,12 +1327,13 @@ fun main() {
                                 userProfile = userProfile,
                                 isSyncing = isSyncing,
                                 currentlyPlayingVideoId = playbackState.videoId,
+                                hideDislikedAndAi = appSettings.hideDislikedAndAiTracks,
                                 onSyncNow = ::triggerMobileSync,
                                 onSignInClick = { showAccountDialog = true },
                                 onPlayPlaylist = ::playPlaylist,
                                 onShufflePlaylist = ::shufflePlaylist,
-                                onPlayTrackInPlaylist = { playlist, index ->
-                                    activeQueue = playlist.tracks
+                                onPlayTracks = { queue, index ->
+                                    activeQueue = queue
                                     playQueueTrack(index)
                                 },
                                 onHydratePlaylist = { playlist ->
@@ -854,6 +1352,19 @@ fun main() {
                                     activeSongMenuIsInQueue = false
                                 }
                             )
+                            DesktopNavTab.DOWNLOADS -> DesktopDownloadsScreen(
+                                currentlyPlayingVideoId = playbackState.videoId,
+                                onPlayTrack = { track, queue ->
+                                    activeQueue = queue
+                                    val idx = queue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                                    playQueueTrack(idx)
+                                },
+                                onMoreClick = { track ->
+                                    activeSongMenuTrack = track
+                                    activeSongMenuPlaylistId = null
+                                    activeSongMenuIsInQueue = false
+                                }
+                            )
                             DesktopNavTab.SETTINGS -> DesktopSettingsScreen(
                                 userProfile = userProfile,
                                 database = database,
@@ -862,8 +1373,29 @@ fun main() {
                                 onSignOut = {
                                     accountManager.clearSession()
                                     statusMessage = null
-                                }
+                                },
+                                onOpenAudioLab = { showAudioLabDialog = true },
+                                onBackendChanged = { musicService.clearStreamCache() },
+                                mcpServerRunning = mcpRunning,
+                                onToggleMcpServer = { enabled ->
+                                    if (enabled) {
+                                        mcpServer.start(appSettings.mcpServerPort)
+                                            .onSuccess { mcpRunning = true }
+                                            .onFailure {
+                                                mcpRunning = false
+                                                statusMessage = "MCP Server failed: ${it.message}"
+                                            }
+                                    } else {
+                                        mcpServer.stop()
+                                        mcpRunning = false
+                                    }
+                                },
+                                onOpenSpotifyImport = { showSpotifyImportDialog = true },
+                                onOpenServiceUptime = { showUptimeDialog = true },
+                                onOpenWrapped = { showWrappedDialog = true },
+                                onOpenReleaseDialog = { info -> availableReleaseUpdate = info }
                             )
+                        }
                         }
                     }
 
@@ -902,6 +1434,7 @@ fun main() {
                             },
                             onExpand = { isPlayerExpanded = true },
                             onOpenQueue = { showQueueSheetModal = true },
+                            onOpenAudioLab = { showAudioLabDialog = true },
                             onVolumeChange = { audioEngine.setVolume(it) },
                             onSeekTo = { audioEngine.seekTo(it) },
                             backdrop = desktopBackdrop
@@ -911,7 +1444,10 @@ fun main() {
                     // 2. Iconic UTA-WAVE Liquid Glass Floating Navigation Bar (Docked Bottom-Center, Dual-Mode)
                     DesktopFloatingNavBar(
                         selectedTab = currentTab,
-                        onTabSelected = { currentTab = it },
+                        onTabSelected = {
+                            activeBrowseTarget = null
+                            currentTab = it
+                        },
                         isCollapsed = isBottomBarCollapsed,
                         onExpandBar = { isBottomBarCollapsed = false },
                         currentTrack = currentTrackItem,
@@ -925,6 +1461,8 @@ fun main() {
                         },
                         onExpandPlayer = { isPlayerExpanded = true },
                         backdrop = desktopBackdrop,
+                        showCtrlHints = showCtrlHints,
+                        customShortcuts = appSettings.customShortcuts,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 18.dp)
@@ -943,6 +1481,14 @@ fun main() {
                     },
                     onImportToken = { token ->
                         accountManager.importToken(token, "Connected User")
+                        triggerMobileSync()
+                    },
+                    onImportBrowserSession = { cookieHeader, browserLabel ->
+                        accountManager.saveSession(
+                            cookieHeader = cookieHeader,
+                            userName = "Signed In ($browserLabel)",
+                            userEmail = "Synced from $browserLabel"
+                        )
                         triggerMobileSync()
                     },
                     onImportBackup = { jsonStr ->
@@ -966,11 +1512,7 @@ fun main() {
                 currentQueueIndex = currentQueueIndex,
                 onCollapse = { isPlayerExpanded = false },
                 onMinimize = { windowState.isMinimized = true },
-                onClose = {
-                    try { audioEngine.release() } catch (_: Exception) {}
-                    exitApplication()
-                    kotlin.system.exitProcess(0)
-                },
+                onClose = ::handleWindowCloseRequest,
                 onTogglePlayPause = {
                     if (playbackState.isPlaying) {
                         audioEngine.pause()
@@ -1012,7 +1554,9 @@ fun main() {
                     activeSongMenuTrack = track
                     activeSongMenuPlaylistId = null
                     activeSongMenuIsInQueue = true
-                }
+                },
+                onOpenAudioLab = { showAudioLabDialog = true },
+                onOpenStatsForNerds = { showStatsForNerdsDialog = true }
             )
 
             // Floating / Windowed Queue Sheet Modal Dialog
@@ -1054,6 +1598,8 @@ fun main() {
                     database = database,
                     isInQueue = activeSongMenuIsInQueue,
                     playlistId = activeSongMenuPlaylistId,
+                    playbackState = playbackState,
+                    resolvedStream = musicService.getLastResolvedStream(currentSongMenuTrack.videoId),
                     onDismiss = {
                         activeSongMenuTrack = null
                         activeSongMenuPlaylistId = null
@@ -1084,7 +1630,124 @@ fun main() {
                         database.removeTrackFromPlaylist(pId, t.id.ifBlank { t.videoId })
                     },
                     onViewArtist = { artistName ->
-                        currentTab = DesktopNavTab.SEARCH
+                        scope.launch {
+                            val found = musicService.findArtistByName(artistName)
+                            if (found != null) {
+                                activeBrowseTarget = ActiveBrowseTarget(
+                                    browseId = found.browseId,
+                                    title = found.name,
+                                    subtitle = found.subscriberCount.ifBlank { "Artist" },
+                                    artworkUrl = found.artworkUrl,
+                                    isArtist = true
+                                )
+                            } else {
+                                activeBrowseTarget = null
+                                currentTab = DesktopNavTab.SEARCH
+                            }
+                        }
+                    }
+                )
+            }
+
+            if (showAudioLabDialog) {
+                DesktopEqualizerDialog(
+                    audioEngine = audioEngine,
+                    onDismiss = { showAudioLabDialog = false }
+                )
+            }
+
+            if (showStatsForNerdsDialog) {
+                DesktopStatsForNerdsDialog(
+                    playbackState = playbackState,
+                    resolvedStream = playbackState.videoId?.let { musicService.getLastResolvedStream(it) },
+                    audioEngine = audioEngine,
+                    onDismiss = { showStatsForNerdsDialog = false }
+                )
+            }
+
+            if (showSpotifyImportDialog) {
+                DesktopSpotifyImportDialog(
+                    musicService = musicService,
+                    database = database,
+                    onDismiss = { showSpotifyImportDialog = false },
+                    onImported = { imported ->
+                        statusMessage = "Imported Spotify playlist \"${imported.name}\" (${imported.tracks.size} tracks)."
+                    }
+                )
+            }
+
+            if (showWrappedDialog) {
+                DesktopWrappedDialog(
+                    onDismiss = { showWrappedDialog = false },
+                    onPlayTrack = { track, queue ->
+                        activeQueue = queue
+                        val idx = queue.indexOfFirst { it.videoId == track.videoId || it.id == track.id }.coerceAtLeast(0)
+                        playQueueTrack(idx)
+                    }
+                )
+            }
+
+            if (showUptimeDialog) {
+                DesktopServiceUptimeDialog(
+                    onDismiss = { showUptimeDialog = false }
+                )
+            }
+
+            val pendingUpdate = availableReleaseUpdate
+            if (pendingUpdate != null) {
+                DesktopUpdateAvailableDialog(
+                    updateInfo = pendingUpdate,
+                    onDismiss = { availableReleaseUpdate = null }
+                )
+            }
+
+            if (showCloseConfirmDialog) {
+                var rememberChoice by remember { mutableStateOf(false) }
+                AlertDialog(
+                    onDismissRequest = { showCloseConfirmDialog = false },
+                    containerColor = UtaDesktopColors.SurfaceElevated,
+                    title = { Text("Minimize to System Tray?", color = Color.White, fontWeight = FontWeight.Bold) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                "Keep UTA-WAVE playing quietly in the background tray, or close the application completely?",
+                                color = UtaDesktopColors.TextSecondary,
+                                fontSize = 13.sp
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.clickable { rememberChoice = !rememberChoice }
+                            ) {
+                                Checkbox(checked = rememberChoice, onCheckedChange = { rememberChoice = it })
+                                Text("Remember my choice (changeable in Settings)", color = Color.White, fontSize = 12.sp)
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                showCloseConfirmDialog = false
+                                if (rememberChoice) {
+                                    appPrefs.updateSettings(appSettings.copy(closeToTray = true))
+                                }
+                                isMainWindowVisible = false
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = UtaDesktopColors.Primary,
+                                contentColor = UtaDesktopColors.OnPrimary
+                            )
+                        ) { Text("Minimize to Tray", fontWeight = FontWeight.Bold) }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = {
+                                showCloseConfirmDialog = false
+                                if (rememberChoice) {
+                                    appPrefs.updateSettings(appSettings.copy(closeToTray = false))
+                                }
+                                performFullQuit()
+                            }
+                        ) { Text("Quit UTA-WAVE", color = Color(0xFFF87171), fontWeight = FontWeight.SemiBold) }
                     }
                 )
             }
@@ -1157,6 +1820,7 @@ fun main() {
                 )
             }
         }
+        }
     }
 }
 }
@@ -1213,10 +1877,11 @@ fun DesktopTopHeader(
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (userProfile.isLoggedIn) {
-                // UTA Connect Indicator
+                // UTA Connect Indicator (Obsidian Liquid Glass Pill)
                 Surface(
-                    color = Color(0xFF1E293B),
-                    shape = RoundedCornerShape(12.dp)
+                    color = UtaDesktopColors.SurfaceElevated,
+                    shape = RoundedCornerShape(percent = 50),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, SurfaceBorder)
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -1224,13 +1889,13 @@ fun DesktopTopHeader(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(8.dp)
+                                .size(7.dp)
                                 .clip(CircleShape)
                                 .background(Color(0xFF10B981))
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Device: Windows PC • Synced with Mobile",
+                            text = "Windows PC · Synced with Mobile",
                             fontSize = 11.sp,
                             color = TextPrimary
                         )
@@ -1241,8 +1906,9 @@ fun DesktopTopHeader(
 
                 // Cloud Sync Status Pill
                 Surface(
-                    color = if (isCloudSynced) Color(0xFF064E3B) else Color(0xFF78350F),
-                    shape = RoundedCornerShape(12.dp)
+                    color = UtaDesktopColors.SurfaceElevated,
+                    shape = RoundedCornerShape(percent = 50),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, SurfaceBorder)
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -1268,9 +1934,9 @@ fun DesktopTopHeader(
                 // User Profile Pill (Clickable)
                 Surface(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(percent = 50))
                         .clickable(onClick = onAccountClick),
-                    color = Color(0xFF1E2230),
+                    color = UtaDesktopColors.SurfaceElevated,
                     border = androidx.compose.foundation.BorderStroke(1.dp, SurfaceBorder)
                 ) {
                     Row(
@@ -1280,7 +1946,7 @@ fun DesktopTopHeader(
                         Surface(
                             modifier = Modifier.size(26.dp),
                             shape = CircleShape,
-                            color = AccentPurple.copy(alpha = 0.2f)
+                            color = UtaDesktopColors.SurfaceHigh
                         ) {
                             if (!userProfile.avatarUrl.isNullOrBlank()) {
                                 NetworkThumbnail(url = userProfile.avatarUrl, modifier = Modifier.fillMaxSize())
@@ -1312,25 +1978,28 @@ fun DesktopTopHeader(
                     }
                 }
             } else {
-                // NOT LOGGED IN / GUEST: Prominent Sign In Button
+                // NOT LOGGED IN / GUEST: Crisp Monochrome Sign In Button
                 Button(
                     onClick = onAccountClick,
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentPurple),
-                    shape = RoundedCornerShape(20.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AccentPurple,
+                        contentColor = UtaDesktopColors.OnPrimary
+                    ),
+                    shape = RoundedCornerShape(percent = 50),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.AccountCircle,
                         contentDescription = "Sign In",
                         modifier = Modifier.size(18.dp),
-                        tint = Color.White
+                        tint = UtaDesktopColors.OnPrimary
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "Sign In",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = UtaDesktopColors.OnPrimary
                     )
                 }
             }
@@ -1404,9 +2073,15 @@ fun AccountSyncDialog(
     onDismiss: () -> Unit,
     onSyncNow: () -> Unit,
     onImportToken: (String) -> Unit,
+    onImportBrowserSession: (cookieHeader: String, browserLabel: String) -> Unit = { _, _ -> },
     onImportBackup: (String) -> Unit,
     onSignOut: () -> Unit
 ) {
+    val syncScope = rememberCoroutineScope()
+    val installedBrowsers = remember { DesktopBrowserCookieImporter.detectInstalledBrowsers() }
+    var browserImportStatus by remember { mutableStateOf<String?>(null) }
+    var browserImportError by remember { mutableStateOf<String?>(null) }
+    var isImportingBrowser by remember { mutableStateOf(false) }
     var tokenInput by remember { mutableStateOf("") }
     var backupInput by remember { mutableStateOf("") }
     var showBackupField by remember { mutableStateOf(false) }
@@ -1493,17 +2168,20 @@ fun AccountSyncDialog(
                         onClick = onSyncNow,
                         enabled = !isSyncing,
                         modifier = Modifier.fillMaxWidth().height(44.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = AccentPurple),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AccentPurple,
+                            contentColor = UtaDesktopColors.OnPrimary
+                        ),
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         if (isSyncing) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = UtaDesktopColors.OnPrimary, strokeWidth = 2.dp)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Syncing with Mobile...", color = Color.White)
+                            Text("Syncing with Mobile...", color = UtaDesktopColors.OnPrimary)
                         } else {
-                            Icon(Icons.Filled.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Filled.Sync, contentDescription = null, modifier = Modifier.size(18.dp), tint = UtaDesktopColors.OnPrimary)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Sync Mobile Library Now", color = Color.White, fontWeight = FontWeight.SemiBold)
+                            Text("Sync Mobile Library Now", color = UtaDesktopColors.OnPrimary, fontWeight = FontWeight.SemiBold)
                         }
                     }
 
@@ -1626,11 +2304,70 @@ fun AccountSyncDialog(
                         enabled = tokenInput.isNotBlank(),
                         modifier = Modifier.fillMaxWidth().height(44.dp),
                         shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = AccentPurple)
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AccentPurple,
+                            contentColor = UtaDesktopColors.OnPrimary
+                        )
                     ) {
-                        Icon(Icons.Filled.Key, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.Key, contentDescription = null, modifier = Modifier.size(18.dp), tint = UtaDesktopColors.OnPrimary)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Connect Account & Sync Library", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        Text("Connect Account & Sync Library", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = UtaDesktopColors.OnPrimary)
+                    }
+
+                    if (installedBrowsers.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            color = UtaDesktopColors.SurfaceElevated,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, SurfaceBorder)
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    "1-Click Browser Cookie Import (No Mobile Token Needed)",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    "Extracts active music.youtube.com cookies via managed yt-dlp:",
+                                    fontSize = 11.sp,
+                                    color = TextSecondary
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    installedBrowsers.forEach { browser ->
+                                        OutlinedButton(
+                                            enabled = !isImportingBrowser,
+                                            onClick = {
+                                                isImportingBrowser = true
+                                                browserImportError = null
+                                                browserImportStatus = "Extracting cookies from ${browser.label}..."
+                                                syncScope.launch {
+                                                    DesktopBrowserCookieImporter.importYouTubeCookies(browser)
+                                                        .onSuccess { sess ->
+                                                            browserImportStatus = "Imported session from ${sess.browserLabel}."
+                                                            onImportBrowserSession(sess.cookieHeader, sess.browserLabel)
+                                                            onDismiss()
+                                                        }
+                                                        .onFailure { err ->
+                                                            browserImportStatus = null
+                                                            browserImportError = err.message
+                                                        }
+                                                    isImportingBrowser = false
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, SurfaceBorder),
+                                            modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
+                                        ) {
+                                            Text(browser.label.substringAfter(" "), fontSize = 11.5.sp, color = Color.White)
+                                        }
+                                    }
+                                }
+                                browserImportStatus?.let { Text(it, fontSize = 11.sp, color = Color(0xFF4ADE80)) }
+                                browserImportError?.let { Text(it, fontSize = 11.sp, color = Color(0xFFEF4444)) }
+                            }
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -1744,13 +2481,17 @@ fun DesktopPlayerDock(
     onSeek: (Long) -> Unit,
     onVolumeChange: (Float) -> Unit,
     onNext: () -> Unit = {},
-    onPrev: () -> Unit = {}
+    onPrev: () -> Unit = {},
+    isShuffle: Boolean = false,
+    repeatMode: DesktopRepeatMode = DesktopRepeatMode.OFF,
+    onToggleShuffle: () -> Unit = {},
+    onToggleRepeat: () -> Unit = {}
 ) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .height(96.dp),
-        color = Color(0xF2100C18),
+        color = UtaDesktopColors.Surface,
         border = androidx.compose.foundation.BorderStroke(
             1.dp,
             Brush.verticalGradient(
@@ -1821,8 +2562,12 @@ fun DesktopPlayerDock(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    IconButton(onClick = {}) {
-                        Icon(Icons.Filled.Shuffle, contentDescription = "Shuffle", tint = TextSecondary)
+                    IconButton(onClick = onToggleShuffle) {
+                        Icon(
+                            Icons.Filled.Shuffle,
+                            contentDescription = "Shuffle",
+                            tint = if (isShuffle) AccentPurple else TextSecondary
+                        )
                     }
                     IconButton(onClick = onPrev) {
                         Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous", tint = TextPrimary)
@@ -1836,22 +2581,26 @@ fun DesktopPlayerDock(
                         if (playbackState.isLoading) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(20.dp),
-                                color = Color.White,
+                                color = UtaDesktopColors.OnPrimary,
                                 strokeWidth = 2.dp
                             )
                         } else {
                             Icon(
                                 imageVector = if (playbackState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                                 contentDescription = "Play/Pause",
-                                tint = Color.White
+                                tint = UtaDesktopColors.OnPrimary
                             )
                         }
                     }
                     IconButton(onClick = onNext) {
                         Icon(Icons.Filled.SkipNext, contentDescription = "Next", tint = TextPrimary)
                     }
-                    IconButton(onClick = {}) {
-                        Icon(Icons.Filled.Repeat, contentDescription = "Repeat", tint = TextSecondary)
+                    IconButton(onClick = onToggleRepeat) {
+                        Icon(
+                            if (repeatMode == DesktopRepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                            contentDescription = repeatMode.label,
+                            tint = if (repeatMode != DesktopRepeatMode.OFF) AccentPurple else TextSecondary
+                        )
                     }
                 }
 
@@ -1880,7 +2629,7 @@ fun DesktopPlayerDock(
                         colors = SliderDefaults.colors(
                             thumbColor = AccentPurple,
                             activeTrackColor = AccentPurple,
-                            inactiveTrackColor = Color(0xFF262A3B)
+                            inactiveTrackColor = UtaDesktopColors.SurfaceHigh
                         )
                     )
                     Spacer(modifier = Modifier.width(10.dp))
@@ -1912,7 +2661,7 @@ fun DesktopPlayerDock(
                     colors = SliderDefaults.colors(
                         thumbColor = AccentPurple,
                         activeTrackColor = AccentPurple,
-                        inactiveTrackColor = Color(0xFF262A3B)
+                        inactiveTrackColor = UtaDesktopColors.SurfaceHigh
                     )
                 )
             }
@@ -1930,11 +2679,12 @@ fun LibraryWorkspace(
     userProfile: DesktopUserProfile,
     isSyncing: Boolean,
     currentlyPlayingVideoId: String?,
+    hideDislikedAndAi: Boolean = false,
     onSyncNow: () -> Unit,
     onSignInClick: () -> Unit,
     onPlayPlaylist: (DesktopPlaylist, Int) -> Unit,
     onShufflePlaylist: (DesktopPlaylist) -> Unit,
-    onPlayTrackInPlaylist: (DesktopPlaylist, Int) -> Unit,
+    onPlayTracks: (List<TrackItem>, Int) -> Unit,
     onHydratePlaylist: (suspend (DesktopPlaylist) -> Unit)? = null,
     onTrackMoreClick: ((TrackItem, DesktopPlaylist?) -> Unit)? = null
 ) {
@@ -1967,10 +2717,12 @@ fun LibraryWorkspace(
             playlist = activePlaylist,
             isHydrating = isHydrating,
             currentlyPlayingVideoId = currentlyPlayingVideoId,
+            dislikedVideoIds = library.dislikedVideoIds,
+            hideDislikedAndAi = hideDislikedAndAi,
             onBack = { selectedPlaylist = null },
             onPlayAll = { onPlayPlaylist(activePlaylist, 0) },
             onShuffle = { onShufflePlaylist(activePlaylist) },
-            onPlayTrack = { index -> onPlayTrackInPlaylist(activePlaylist, index) },
+            onPlayTracks = onPlayTracks,
             onTrackMoreClick = { track -> onTrackMoreClick?.invoke(track, activePlaylist) },
             onReload = {
                 if (!userProfile.cookie.isNullOrBlank()) {
@@ -1996,7 +2748,7 @@ fun LibraryWorkspace(
             Surface(
                 modifier = Modifier.width(480.dp),
                 shape = RoundedCornerShape(16.dp),
-                color = Color(0xFF131722),
+                color = UtaDesktopColors.Surface,
                 border = androidx.compose.foundation.BorderStroke(1.dp, SurfaceBorder)
             ) {
                 Column(
@@ -2007,8 +2759,8 @@ fun LibraryWorkspace(
                     Surface(
                         modifier = Modifier.size(68.dp),
                         shape = CircleShape,
-                        color = AccentPurple.copy(alpha = 0.15f),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, AccentPurple.copy(alpha = 0.4f))
+                        color = UtaDesktopColors.SurfaceHigh,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, AccentPurple.copy(alpha = 0.45f))
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
@@ -2045,11 +2797,14 @@ fun LibraryWorkspace(
                         onClick = onSignInClick,
                         modifier = Modifier.fillMaxWidth().height(44.dp),
                         shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = AccentPurple)
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AccentPurple,
+                            contentColor = UtaDesktopColors.OnPrimary
+                        )
                     ) {
-                        Icon(Icons.Filled.Login, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.Login, contentDescription = null, modifier = Modifier.size(18.dp), tint = UtaDesktopColors.OnPrimary)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Sign In with Mobile Account", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                        Text("Sign In with Mobile Account", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = UtaDesktopColors.OnPrimary)
                     }
                 }
             }
@@ -2077,7 +2832,7 @@ fun LibraryWorkspace(
                     Button(
                         onClick = onSyncNow,
                         enabled = !isSyncing,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E2230)),
+                        colors = ButtonDefaults.buttonColors(containerColor = UtaDesktopColors.SurfaceHigh),
                         shape = RoundedCornerShape(10.dp),
                         border = androidx.compose.foundation.BorderStroke(1.dp, SurfaceBorder)
                     ) {
@@ -2094,12 +2849,15 @@ fun LibraryWorkspace(
                 } else {
                     Button(
                         onClick = onSignInClick,
-                        colors = ButtonDefaults.buttonColors(containerColor = AccentPurple),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AccentPurple,
+                            contentColor = UtaDesktopColors.OnPrimary
+                        ),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Icon(Icons.Filled.Login, contentDescription = "Sign In", tint = Color.White, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Filled.Login, contentDescription = "Sign In", tint = UtaDesktopColors.OnPrimary, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Sign In", fontSize = 13.sp, color = Color.White)
+                        Text("Sign In", fontSize = 13.sp, color = UtaDesktopColors.OnPrimary, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -2158,7 +2916,7 @@ fun LibraryWorkspace(
                                         .fillMaxSize()
                                         .background(
                                             Brush.linearGradient(
-                                                listOf(Color(0xFF4C1D95), Color(0xFF831843))
+                                                listOf(Color(0xFF2B2B2B), Color(0xFF0A0A0A))
                                             )
                                         )
                                         .padding(16.dp)
@@ -2215,7 +2973,7 @@ fun PlaylistCard(
                     .fillMaxWidth()
                     .aspectRatio(1f)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF1E2230))
+                    .background(UtaDesktopColors.SurfaceHigh)
             ) {
                 if (!playlist.coverUrl.isNullOrBlank()) {
                     NetworkThumbnail(url = playlist.coverUrl, modifier = Modifier.fillMaxSize())
@@ -2234,7 +2992,7 @@ fun PlaylistCard(
                         .size(38.dp)
                         .background(AccentPurple, CircleShape)
                 ) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = Color.White, modifier = Modifier.size(22.dp))
+                    Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = UtaDesktopColors.OnPrimary, modifier = Modifier.size(22.dp))
                 }
             }
 
@@ -2266,17 +3024,41 @@ fun PlaylistDetailView(
     playlist: DesktopPlaylist,
     isHydrating: Boolean = false,
     currentlyPlayingVideoId: String?,
+    dislikedVideoIds: Set<String> = emptySet(),
+    hideDislikedAndAi: Boolean = false,
     onBack: () -> Unit,
     onPlayAll: () -> Unit,
     onShuffle: () -> Unit,
-    onPlayTrack: (Int) -> Unit,
+    onPlayTracks: (List<TrackItem>, Int) -> Unit,
     onReload: () -> Unit = {},
     onTrackMoreClick: ((TrackItem) -> Unit)? = null
 ) {
-    val totalSeconds = playlist.tracks.sumOf { it.durationSeconds }
+    var filterQuery by remember(playlist.id) { mutableStateOf("") }
+    var sortMode by remember(playlist.id) { mutableStateOf(DesktopPlaylistSortMode.ORIGINAL) }
+    var ascending by remember(playlist.id) { mutableStateOf(true) }
+
+    val displayedTracks = remember(
+        playlist.tracks,
+        filterQuery,
+        sortMode,
+        ascending,
+        hideDislikedAndAi,
+        dislikedVideoIds
+    ) {
+        DesktopPlaylistHelper.sortAndFilterTracks(
+            tracks = playlist.tracks,
+            filterQuery = filterQuery,
+            sortMode = sortMode,
+            ascending = ascending,
+            hideDislikedAndAi = hideDislikedAndAi,
+            dislikedVideoIds = dislikedVideoIds
+        )
+    }
+
+    val totalSeconds = displayedTracks.sumOf { it.durationSeconds }
     val formattedDuration = formatPlaylistDuration(totalSeconds)
-    val displayTrackCount = if (playlist.tracks.isNotEmpty()) playlist.tracks.size else playlist.trackCount
-    val durationText = if (playlist.tracks.isNotEmpty()) " · $formattedDuration" else ""
+    val displayTrackCount = if (playlist.tracks.isNotEmpty()) displayedTracks.size else playlist.trackCount
+    val durationText = if (displayedTracks.isNotEmpty()) " · $formattedDuration" else ""
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Back Navigation Button
@@ -2334,13 +3116,16 @@ fun PlaylistDetailView(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Button(
                         onClick = onPlayAll,
-                        colors = ButtonDefaults.buttonColors(containerColor = AccentPurple),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AccentPurple,
+                            contentColor = UtaDesktopColors.OnPrimary
+                        ),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.height(40.dp)
                     ) {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = "Play All", tint = Color.White)
+                        Icon(Icons.Filled.PlayArrow, contentDescription = "Play All", tint = UtaDesktopColors.OnPrimary)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Play", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text("Play", color = UtaDesktopColors.OnPrimary, fontWeight = FontWeight.SemiBold)
                     }
 
                     Spacer(modifier = Modifier.width(12.dp))
@@ -2355,11 +3140,111 @@ fun PlaylistDetailView(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Shuffle", color = TextPrimary)
                     }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    val offlineManager = remember { DesktopOfflineManager.getInstance() }
+                    val offlineState by offlineManager.state.collectAsState()
+                    val playlistTrackIds = remember(playlist.tracks) {
+                        playlist.tracks.mapNotNull { it.videoId.ifBlank { it.id }.takeIf { v -> v.isNotBlank() } }
+                    }
+                    val allDownloaded = playlistTrackIds.isNotEmpty() && playlistTrackIds.all { offlineManager.isDownloaded(it) }
+                    val anyDownloading = playlistTrackIds.any { it == offlineState.activeVideoId || it in offlineState.queuedVideoIds }
+                    OutlinedButton(
+                        enabled = playlist.tracks.isNotEmpty() && !anyDownloading,
+                        onClick = {
+                            offlineManager.downloadCollection(
+                                id = playlist.id,
+                                name = playlist.name,
+                                subtitle = playlist.description.orEmpty(),
+                                coverUrl = playlist.coverUrl,
+                                isAlbum = false,
+                                tracks = playlist.tracks
+                            )
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, SurfaceBorder),
+                        modifier = Modifier.height(40.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (allDownloaded) Icons.Filled.DownloadDone else Icons.Filled.Download,
+                            contentDescription = "Download Playlist",
+                            tint = TextPrimary
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = when {
+                                allDownloaded -> "Offline"
+                                anyDownloading -> "Downloading..."
+                                else -> "Download"
+                            },
+                            color = TextPrimary
+                        )
+                    }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(16.dp))
+
+        if (playlist.tracks.isNotEmpty()) {
+            // In-Playlist Search Filter + Sort Chips
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = filterQuery,
+                    onValueChange = { filterQuery = it },
+                    placeholder = { Text("Filter tracks in playlist...", fontSize = 12.sp, color = TextSecondary) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(16.dp)) },
+                    trailingIcon = {
+                        if (filterQuery.isNotEmpty()) {
+                            IconButton(onClick = { filterQuery = "" }, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Default.Close, contentDescription = "Clear", tint = TextSecondary, modifier = Modifier.size(14.dp))
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f).height(46.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary,
+                        focusedBorderColor = UtaDesktopColors.Primary,
+                        unfocusedBorderColor = SurfaceBorder
+                    )
+                )
+
+                DesktopPlaylistSortMode.values().forEach { mode ->
+                    val selected = sortMode == mode
+                    Surface(
+                        shape = CircleShape,
+                        color = if (selected) UtaDesktopColors.Primary else UtaDesktopColors.SurfaceHigh,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) UtaDesktopColors.Primary else SurfaceBorder),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable {
+                                if (sortMode == mode) ascending = !ascending else {
+                                    sortMode = mode
+                                    ascending = true
+                                }
+                            }
+                            .pointerHoverIcon(PointerIcon.Hand)
+                    ) {
+                        val arrow = if (selected) (if (ascending) " ↑" else " ↓") else ""
+                        Text(
+                            text = "${mode.label}$arrow",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (selected) UtaDesktopColors.OnPrimary else TextSecondary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+            }
+        }
 
         // Tracks List or Hydration Progress State
         if (isHydrating) {
@@ -2396,19 +3281,26 @@ fun PlaylistDetailView(
                     }
                 }
             }
+        } else if (displayedTracks.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxWidth().height(160.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("No tracks match \"$filterQuery\" or current content filter.", color = TextSecondary, fontSize = 13.sp)
+            }
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                itemsIndexed(playlist.tracks) { index, track ->
+                itemsIndexed(displayedTracks) { index, track ->
                     val isPlaying = track.videoId == currentlyPlayingVideoId
                     PlaylistTrackRow(
                         index = index + 1,
                         track = track,
                         isPlaying = isPlaying,
-                        onClick = { onPlayTrack(index) },
+                        onClick = { onPlayTracks(displayedTracks, index) },
                         onMoreClick = { onTrackMoreClick?.invoke(track) }
                     )
                 }
@@ -2520,20 +3412,45 @@ fun PlaylistTrackRow(
 @Composable
 fun SearchWorkspace(
     musicService: DesktopMusicService,
+    appPrefs: DesktopPreferences,
+    dislikedVideoIds: Set<String> = emptySet(),
+    hideDislikedAndAi: Boolean = false,
     onPlayTrack: (TrackItem) -> Unit,
+    onOpenAlbum: (DesktopAlbumItem) -> Unit = {},
+    onOpenArtist: (DesktopArtistItem) -> Unit = {},
+    onOpenPodcast: (DesktopPodcastItem) -> Unit = {},
     onMoreClick: ((TrackItem) -> Unit)? = null
 ) {
+    val settings by appPrefs.settings.collectAsState()
     var searchQuery by remember { mutableStateOf("") }
-    var searchResults by remember { mutableStateOf<List<TrackItem>>(emptyList()) }
+    var selectedCategory by remember { mutableStateOf(0) } // 0=Songs, 1=Albums, 2=Artists, 3=Podcasts
+    var songResults by remember { mutableStateOf<List<TrackItem>>(emptyList()) }
+    var albumResults by remember { mutableStateOf<List<DesktopAlbumItem>>(emptyList()) }
+    var artistResults by remember { mutableStateOf<List<DesktopArtistItem>>(emptyList()) }
+    var podcastResults by remember { mutableStateOf<List<DesktopPodcastItem>>(emptyList()) }
     var isSearching by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    fun performSearch() {
-        if (searchQuery.isBlank()) return
+    fun performSearch(overrideQuery: String? = null, category: Int = selectedCategory) {
+        val q = (overrideQuery ?: searchQuery).trim()
+        if (q.isBlank()) return
+        if (overrideQuery != null) searchQuery = overrideQuery
+        appPrefs.recordSearchQuery(q)
         isSearching = true
         scope.launch {
-            val results = musicService.searchSongs(searchQuery)
-            searchResults = results
+            when (category) {
+                0 -> {
+                    val raw = musicService.searchSongs(q)
+                    songResults = DesktopPlaylistHelper.sortAndFilterTracks(
+                        tracks = raw,
+                        hideDislikedAndAi = hideDislikedAndAi,
+                        dislikedVideoIds = dislikedVideoIds
+                    )
+                }
+                1 -> albumResults = musicService.searchAlbums(q)
+                2 -> artistResults = musicService.searchArtists(q)
+                3 -> podcastResults = musicService.searchPodcasts(q)
+            }
             isSearching = false
         }
     }
@@ -2553,7 +3470,7 @@ fun SearchWorkspace(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Search songs, artists, or albums...", color = TextSecondary) },
+                placeholder = { Text("Search songs, albums, artists, or podcasts...", color = TextSecondary) },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -2572,14 +3489,104 @@ fun SearchWorkspace(
             }
             Button(
                 onClick = { performSearch() },
-                colors = ButtonDefaults.buttonColors(containerColor = AccentPurple),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = AccentPurple,
+                    contentColor = UtaDesktopColors.OnPrimary
+                ),
                 shape = RoundedCornerShape(8.dp)
             ) {
-                Text("Search", color = Color.White)
+                Text("Search", color = UtaDesktopColors.OnPrimary, fontWeight = FontWeight.SemiBold)
             }
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Search Category Filter Tabs
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            listOf("Songs", "Albums", "Artists", "Podcasts").forEachIndexed { idx, label ->
+                val active = selectedCategory == idx
+                Surface(
+                    shape = CircleShape,
+                    color = if (active) UtaDesktopColors.Primary else UtaDesktopColors.SurfaceHigh,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, if (active) UtaDesktopColors.Primary else SurfaceBorder),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable {
+                            selectedCategory = idx
+                            if (searchQuery.isNotBlank()) performSearch(category = idx)
+                        }
+                        .pointerHoverIcon(PointerIcon.Hand)
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (active) UtaDesktopColors.OnPrimary else TextSecondary,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                    )
+                }
+            }
+        }
+
+        // Persisted Search History Chips
+        if (settings.searchHistory.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                LazyRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(settings.searchHistory) { hist ->
+                        Surface(
+                            shape = CircleShape,
+                            color = UtaDesktopColors.Surface,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, SurfaceBorder),
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable { performSearch(overrideQuery = hist) }
+                                .pointerHoverIcon(PointerIcon.Hand)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.History, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(13.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(hist, fontSize = 11.5.sp, color = TextPrimary)
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Remove",
+                                    tint = TextSecondary,
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .clickable { appPrefs.removeSearchQuery(hist) }
+                                )
+                            }
+                        }
+                    }
+                }
+                TextButton(
+                    onClick = { appPrefs.clearSearchHistory() },
+                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
+                ) {
+                    Text("Clear", fontSize = 11.5.sp, color = TextSecondary)
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        val hasResults = when (selectedCategory) {
+            0 -> songResults.isNotEmpty()
+            1 -> albumResults.isNotEmpty()
+            2 -> artistResults.isNotEmpty()
+            else -> podcastResults.isNotEmpty()
+        }
 
         if (isSearching) {
             Box(
@@ -2588,18 +3595,47 @@ fun SearchWorkspace(
             ) {
                 CircularProgressIndicator(color = AccentPurple)
             }
-        } else if (searchResults.isNotEmpty()) {
+        } else if (hasResults) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(searchResults) { track ->
-                    TrackListItem(
-                        track = track,
-                        onPlay = { onPlayTrack(track) },
-                        onMoreClick = { onMoreClick?.invoke(track) }
-                    )
+                when (selectedCategory) {
+                    0 -> items(songResults) { track ->
+                        TrackListItem(
+                            track = track,
+                            onPlay = { onPlayTrack(track) },
+                            onMoreClick = { onMoreClick?.invoke(track) }
+                        )
+                    }
+                    1 -> items(albumResults) { album ->
+                        DesktopBrowseResultRow(
+                            title = album.title,
+                            subtitle = listOf(album.artist, album.year).filter { it.isNotBlank() }.joinToString(" • "),
+                            artworkUrl = album.artworkUrl,
+                            isCircular = false,
+                            onClick = { onOpenAlbum(album) }
+                        )
+                    }
+                    2 -> items(artistResults) { artist ->
+                        DesktopBrowseResultRow(
+                            title = artist.name,
+                            subtitle = artist.subscriberCount.ifBlank { "Artist" },
+                            artworkUrl = artist.artworkUrl,
+                            isCircular = true,
+                            onClick = { onOpenArtist(artist) }
+                        )
+                    }
+                    else -> items(podcastResults) { pod ->
+                        DesktopBrowseResultRow(
+                            title = pod.title,
+                            subtitle = pod.author.ifBlank { "Podcast" },
+                            artworkUrl = pod.artworkUrl,
+                            isCircular = false,
+                            onClick = { onOpenPodcast(pod) }
+                        )
+                    }
                 }
             }
         } else {
@@ -2616,9 +3652,9 @@ fun SearchWorkspace(
                 ) {
                     Icon(Icons.Filled.Search, contentDescription = null, tint = AccentPurple, modifier = Modifier.size(48.dp))
                     Spacer(modifier = Modifier.height(16.dp))
-                    Text("Search YouTube Music", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                    Text("Search YouTube Music & Add-ons", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text("Direct, quota-free YouTube Music autocomplete, artists, albums, and tracks search.", fontSize = 14.sp, color = TextSecondary)
+                    Text("Quota-free discovery across Songs, Albums, Artists, Podcasts, and connected Audio Add-ons.", fontSize = 14.sp, color = TextSecondary)
                 }
             }
         }
@@ -2626,73 +3662,168 @@ fun SearchWorkspace(
 }
 
 @Composable
+private fun DesktopBrowseResultRow(
+    title: String,
+    subtitle: String,
+    artworkUrl: String,
+    isCircular: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .pointerHoverIcon(PointerIcon.Hand),
+        color = SurfaceDark,
+        border = androidx.compose.foundation.BorderStroke(1.dp, SurfaceBorder)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(50.dp)
+                    .clip(if (isCircular) CircleShape else RoundedCornerShape(8.dp))
+                    .background(UtaDesktopColors.SurfaceHigh),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    if (isCircular) Icons.Default.Person else Icons.Default.Album,
+                    contentDescription = null,
+                    tint = TextSecondary,
+                    modifier = Modifier.size(22.dp)
+                )
+                if (artworkUrl.isNotBlank()) {
+                    NetworkThumbnail(url = artworkUrl, modifier = Modifier.fillMaxSize())
+                }
+            }
+            Spacer(modifier = Modifier.width(16.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary, maxLines = 1)
+                if (subtitle.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(subtitle, fontSize = 13.sp, color = TextSecondary, maxLines = 1)
+                }
+            }
+            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = TextSecondary)
+        }
+    }
+}
+
+@Composable
 fun ExploreWorkspace(
-    onPlayTrack: (TrackItem) -> Unit,
+    musicService: DesktopMusicService,
+    currentlyPlayingVideoId: String? = null,
+    onPlayTrack: (TrackItem, List<TrackItem>) -> Unit,
     onMoreClick: ((TrackItem) -> Unit)? = null
 ) {
-    val trendingTracks = remember {
-        listOf(
-            TrackItem(
-                id = "youtube:ddWkP5I1JRc",
-                videoId = "ddWkP5I1JRc",
-                title = "Ajj Din Chadheya",
-                artist = "Pritam, Rahat Fateh Ali Khan",
-                artworkUrl = "https://yt3.googleusercontent.com/bI7fR_s3N9aO5HJ5O4B4rZdrJ-6ZUx7nWjvzC3u8c0-J3EFS8kFwmIoNjfoHSD9YO0L-wic4F2olS5so=w544-h544-l90-rj",
-                durationSeconds = 315
-            ),
-            TrackItem(
-                id = "youtube:NPC-9hYbkLE",
-                videoId = "NPC-9hYbkLE",
-                title = "Chahun Main Ya Naa",
-                artist = "Arijit Singh, Palak Muchhal",
-                artworkUrl = "https://i.ytimg.com/vi/NPC-9hYbkLE/hqdefault.jpg",
-                durationSeconds = 305
-            ),
-            TrackItem(
-                id = "youtube:glXgzvL3qpc",
-                videoId = "glXgzvL3qpc",
-                title = "Tere Hawaale",
-                artist = "Arijit Singh, Shilpa Rao, Pritam",
-                artworkUrl = "https://i.ytimg.com/vi/glXgzvL3qpc/hqdefault.jpg",
-                durationSeconds = 350
-            ),
-            TrackItem(
-                id = "youtube:BddP6PYo2gs",
-                videoId = "BddP6PYo2gs",
-                title = "Kesariya",
-                artist = "Arijit Singh, Pritam",
-                artworkUrl = "https://i.ytimg.com/vi/BddP6PYo2gs/hqdefault.jpg",
-                durationSeconds = 268
-            ),
-            TrackItem(
-                id = "youtube:IltsaltcaEQ",
-                videoId = "IltsaltcaEQ",
-                title = "Tum Se Hi",
-                artist = "Mohit Chauhan, Pritam",
-                artworkUrl = "https://i.ytimg.com/vi/IltsaltcaEQ/hqdefault.jpg",
-                durationSeconds = 323
-            )
-        )
+    val genres = remember { listOf("Top Charts", "Hip-Hop", "Pop", "Bollywood", "Lo-Fi", "Electronic", "Rock", "Workout") }
+    var selectedGenre by remember { mutableStateOf("Top Charts") }
+    var tracks by remember { mutableStateOf<List<TrackItem>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(true) }
+    var reloadNonce by remember { mutableStateOf(0) }
+
+    LaunchedEffect(selectedGenre, reloadNonce) {
+        isLoading = true
+        tracks = try {
+            if (selectedGenre == "Top Charts") musicService.getTrending()
+            else musicService.getMoodSongs(selectedGenre)
+        } catch (_: Exception) {
+            emptyList()
+        }
+        isLoading = false
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Text("🔥 Trending Hits & Quick Play", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
-        Spacer(modifier = Modifier.height(4.dp))
-        Text("Click any song to start playing instantly on your Windows PC.", fontSize = 13.sp, color = TextSecondary)
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            items(trendingTracks) { track ->
-                TrackListItem(
-                    track = track,
-                    onPlay = { onPlayTrack(track) },
-                    onMoreClick = { onMoreClick?.invoke(track) }
-                )
+            Column {
+                Text("Explore & Charts", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text("Live YouTube Music trending hits and genre stations.", fontSize = 13.sp, color = TextSecondary)
+            }
+            TextButton(onClick = { reloadNonce++ }, enabled = !isLoading) {
+                Icon(Icons.Filled.Refresh, contentDescription = "Refresh", tint = AccentPurple, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Refresh", color = AccentPurple, fontSize = 13.sp)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            genres.forEach { genre ->
+                val selected = selectedGenre == genre
+                Surface(
+                    shape = RoundedCornerShape(percent = 50),
+                    color = if (selected) AccentPurple else UtaDesktopColors.SurfaceHigh,
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (selected) AccentPurple else SurfaceBorder
+                    ),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(percent = 50))
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable { selectedGenre = genre }
+                ) {
+                    Text(
+                        text = genre,
+                        fontSize = 12.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) UtaDesktopColors.OnPrimary else TextSecondary,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        when {
+            isLoading -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = AccentPurple)
+                }
+            }
+            tracks.isEmpty() -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("Could not load $selectedGenre right now.", color = TextSecondary, fontSize = 14.sp)
+                        Spacer(Modifier.height(10.dp))
+                        Button(
+                            onClick = { reloadNonce++ },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AccentPurple,
+                                contentColor = UtaDesktopColors.OnPrimary
+                            )
+                        ) {
+                            Text("Retry", color = UtaDesktopColors.OnPrimary, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+            else -> {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 140.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(tracks) { track ->
+                        TrackListItem(
+                            track = track,
+                            onPlay = { onPlayTrack(track, tracks) },
+                            onMoreClick = { onMoreClick?.invoke(track) }
+                        )
+                    }
+                }
             }
         }
     }
@@ -2755,7 +3886,7 @@ fun TrackListItem(
                     onClick = onPlay,
                     modifier = Modifier
                         .size(36.dp)
-                        .background(AccentPurple.copy(alpha = 0.2f), CircleShape)
+                        .background(UtaDesktopColors.SurfaceHigh, CircleShape)
                 ) {
                     Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = AccentPurple, modifier = Modifier.size(20.dp))
                 }
@@ -2793,7 +3924,7 @@ fun NetworkThumbnail(url: String, modifier: Modifier = Modifier) {
         )
     } else {
         Box(
-            modifier = modifier.background(Color(0xFF262A3B)),
+            modifier = modifier.background(UtaDesktopColors.SurfaceHigh),
             contentAlignment = Alignment.Center
         ) {
             Icon(Icons.Filled.MusicNote, contentDescription = null, tint = AccentPurple)
